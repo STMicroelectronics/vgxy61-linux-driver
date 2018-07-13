@@ -1,0 +1,507 @@
+/*
+* Copyright (c) 2018, STMicroelectronics - All Rights Reserved
+*
+* License terms: BSD 3-clause "New" or "Revised" License.
+*
+* Redistribution and use in source and binary forms, with or without
+* modification, are permitted provided that the following conditions are met:
+*
+* 1. Redistributions of source code must retain the above copyright notice, this
+* list of conditions and the following disclaimer.
+*
+* 2. Redistributions in binary form must reproduce the above copyright notice,
+* this list of conditions and the following disclaimer in the documentation
+* and/or other materials provided with the distribution.
+*
+* 3. Neither the name of the copyright holder nor the names of its contributors
+* may be used to endorse or promote products derived from this software
+* without specific prior written permission.
+*
+* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+* AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+* IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+* DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+* FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+* DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+* SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+* CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+* OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+* OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+#include <linux/module.h>
+#include <linux/i2c.h>
+#include <media/v4l2-async.h>
+#include <media/v4l2-ctrls.h>
+#include <media/v4l2-device.h>
+#include <media/v4l2-fwnode.h>
+#include <media/v4l2-subdev.h>
+#include <linux/regulator/consumer.h>
+#include <linux/gpio/consumer.h>
+#include <linux/clk.h>
+#include <linux/clk-provider.h>
+#include <linux/clkdev.h>
+#include <linux/delay.h>
+
+#define VX5Y61_VERSION					"0.1.0"
+
+#define DEVICE_MODEL_ID_REG				0x0000
+#define V5661_MODEL_ID					0x5661
+#define V5761_MODEL_ID					0x5761
+
+#define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
+
+static int debug = 3;
+module_param(debug, int, 0644);
+MODULE_PARM_DESC(debug, "Debug level 0-3");
+
+#define sensor_dbg(level, dev, fmt, arg...)     \
+		v4l2_dbg(level, debug, &(dev)->sd, fmt, ##arg)
+#define sensor_info(dev, fmt, arg...)   \
+		v4l2_info(&(dev)->sd, fmt, ##arg)
+#define sensor_err(dev, fmt, arg...)    \
+		v4l2_err(&(dev)->sd, fmt, ##arg)
+
+/* regulator supplies */
+static const char * const sensor_supply_name[] = {
+	"VCORE",
+	"VDDIO",
+	"VANA",
+	"AVDDRT"
+};
+
+#define SENSOR_NUM_SUPPLIES ARRAY_SIZE(sensor_supply_name)
+
+enum sensor_mode_id {
+	SENSOR_MODE_VGA_640_480,
+	SENSOR_NUM_MODES,
+};
+
+struct sensor_mode_info {
+	enum sensor_mode_id id;
+	u32 width;
+	u32 height;
+};
+
+static const struct sensor_mode_info sensor_mode_data[SENSOR_NUM_MODES] = {
+	{SENSOR_MODE_VGA_640_480, 640, 480}
+};
+
+struct sensor_dev {
+	struct i2c_client *i2c_client;
+	struct v4l2_subdev sd;
+	struct media_pad pad;
+	struct v4l2_fwnode_endpoint ep;
+	struct regulator_bulk_data supplies[SENSOR_NUM_SUPPLIES];
+	struct gpio_desc *reset_gpio;
+	struct clk *xclk;
+	u32 clk_freq;
+	/* lock to protect all members below */
+	struct mutex lock;
+	bool streaming;
+	struct v4l2_mbus_framefmt fmt;
+	struct v4l2_ctrl_handler ctrl_handler;
+	const struct sensor_mode_info *current_mode;
+};
+
+static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
+{
+	return container_of(sd, struct sensor_dev, sd);
+}
+
+static int sensor_read_reg(struct sensor_dev *sensor, u16 reg, u8 *val)
+{
+	struct i2c_client *client = sensor->i2c_client;
+	struct i2c_msg msg[2];
+	u8 buf[2];
+	int ret;
+
+	buf[0] = reg >> 8;
+	buf[1] = reg & 0xff;
+
+	msg[0].addr = client->addr;
+	msg[0].flags = client->flags;
+	msg[0].buf = buf;
+	msg[0].len = sizeof(buf);
+
+	msg[1].addr = client->addr;
+	msg[1].flags = client->flags | I2C_M_RD;
+	msg[1].buf = val;
+	msg[1].len = 1;
+
+	ret = i2c_transfer(client->adapter, msg, 2);
+	if (ret < 0) {
+		sensor_err(sensor, "%s: reg: %x => %d\n", __func__, reg, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int sensor_read_reg16(struct sensor_dev *sensor, u16 reg, u16 *val)
+{
+	u8 hi, lo;
+	int ret;
+
+	ret = sensor_read_reg(sensor, reg, &lo);
+	if (ret)
+		return ret;
+	ret = sensor_read_reg(sensor, reg+1, &hi);
+	if (ret)
+		return ret;
+	*val = ((u16)hi << 8) | (u16)lo;
+
+	return 0;
+}
+
+static int sensor_get_regulators(struct sensor_dev *sensor)
+{
+	int i;
+
+	for (i = 0; i < SENSOR_NUM_SUPPLIES; i++)
+		sensor->supplies[i].supply = sensor_supply_name[i];
+
+	return devm_regulator_bulk_get(&sensor->i2c_client->dev,
+				       SENSOR_NUM_SUPPLIES,
+				       sensor->supplies);
+}
+
+static void sensor_apply_reset(struct sensor_dev *sensor)
+{
+	gpiod_set_value_cansleep(sensor->reset_gpio, 0);
+	usleep_range(5000, 10000);
+	gpiod_set_value_cansleep(sensor->reset_gpio, 1);
+	usleep_range(5000, 10000);
+	gpiod_set_value_cansleep(sensor->reset_gpio, 0);
+	usleep_range(40000, 100000);
+}
+
+static int sensor_try_fmt_internal(struct v4l2_subdev *sd,
+				   struct v4l2_mbus_framefmt *fmt,
+				   const struct sensor_mode_info **new_mode)
+{
+	const struct sensor_mode_info *mode = NULL;
+	int i;
+
+	for (i = SENSOR_NUM_MODES - 1; i >= 0; i--) {
+		mode = &sensor_mode_data[i];
+
+		if (mode->width <= fmt->width && mode->height <= fmt->height)
+			break;
+	}
+	if (i < 0)
+		mode = &sensor_mode_data[0];
+
+	*new_mode = mode;
+	fmt->width = mode->width;
+	fmt->height = mode->height;
+	fmt->colorspace = V4L2_COLORSPACE_SRGB;
+
+	return 0;
+}
+
+static int sensor_s_stream(struct v4l2_subdev *sd, int enable)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+
+	sensor_err(sensor, "FIXME : implement %s", __func__);
+
+	return -EINVAL;
+}
+
+static int sensor_enum_mbus_code(struct v4l2_subdev *sd,
+				struct v4l2_subdev_pad_config *cfg,
+				struct v4l2_subdev_mbus_code_enum *code)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+
+	sensor_dbg(3, sensor, "sensor_enum_mbus_code probe index %d", code->index);
+	if (code->index >= 1)
+		return -EINVAL;
+
+	code->code = MEDIA_BUS_FMT_SGBRG8_1X8;
+
+	return 0;
+}
+
+static int sensor_get_fmt(struct v4l2_subdev *sd,
+			  struct v4l2_subdev_pad_config *cfg,
+			  struct v4l2_subdev_format *format)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+	struct v4l2_mbus_framefmt *fmt;
+
+	sensor_dbg(3, sensor, "sensor_get_fmt probe %d", format->pad);
+	if (format->pad != 0)
+		return -EINVAL;
+
+	mutex_lock(&sensor->lock);
+
+	if (format->which == V4L2_SUBDEV_FORMAT_TRY)
+		fmt = v4l2_subdev_get_try_format(&sensor->sd, cfg,
+						 format->pad);
+	else
+		fmt = &sensor->fmt;
+
+	format->format = *fmt;
+
+	mutex_unlock(&sensor->lock);
+
+	return 0;
+}
+
+static int sensor_set_fmt(struct v4l2_subdev *sd,
+			  struct v4l2_subdev_pad_config *cfg,
+			  struct v4l2_subdev_format *format)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+	const struct sensor_mode_info *new_mode;
+	int ret;
+
+	if (format->pad != 0)
+		return -EINVAL;
+
+	sensor_dbg(3, sensor, "%s %dx%d", __func__, format->format.width, format->format.height);
+
+	mutex_lock(&sensor->lock);
+
+	if (sensor->streaming) {
+		ret = -EBUSY;
+		goto out;
+	}
+
+	/* find best format */
+	ret = sensor_try_fmt_internal(sd, &format->format, &new_mode);
+	if (ret)
+		goto out;
+
+	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
+		struct v4l2_mbus_framefmt *fmt =
+			v4l2_subdev_get_try_format(sd, cfg, 0);
+
+		*fmt = format->format;
+		goto out;
+	}
+
+	/* here apply selected format */
+	sensor->current_mode = new_mode;
+	sensor->fmt = format->format;
+out:
+	mutex_unlock(&sensor->lock);
+	return ret;
+}
+
+static int sensor_enum_frame_size(struct v4l2_subdev *sd,
+				  struct v4l2_subdev_pad_config *cfg,
+				  struct v4l2_subdev_frame_size_enum *fse)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+
+	sensor_dbg(3, sensor, "%s for index %d", __func__, fse->index);
+	if (fse->pad != 0)
+		return -EINVAL;
+	if (fse->index >= SENSOR_NUM_MODES)
+		return -EINVAL;
+
+	fse->min_width = sensor_mode_data[fse->index].width;
+	fse->max_width = fse->min_width;
+	fse->min_height = sensor_mode_data[fse->index].height;
+	fse->max_height = fse->min_height;
+
+	return 0;
+}
+
+static const struct v4l2_subdev_core_ops sensor_core_ops = {
+};
+
+static const struct v4l2_subdev_video_ops sensor_video_ops = {
+	.s_stream = sensor_s_stream,
+};
+
+static const struct v4l2_subdev_pad_ops sensor_pad_ops = {
+	.enum_mbus_code = sensor_enum_mbus_code,
+	.get_fmt = sensor_get_fmt,
+	.set_fmt = sensor_set_fmt,
+	.enum_frame_size = sensor_enum_frame_size,
+	//.enum_frame_interval = sensor_enum_frame_interval,
+};
+
+static const struct v4l2_subdev_ops sensor_subdev_ops = {
+	.core = &sensor_core_ops,
+	.video = &sensor_video_ops,
+	.pad = &sensor_pad_ops,
+};
+
+static int sensor_detect(struct sensor_dev *sensor)
+{
+	int ret;
+	u16 id = 0;
+
+	ret = sensor_read_reg16(sensor, DEVICE_MODEL_ID_REG, &id);
+	if (ret < 0)
+		return ret;
+	if (id != V5761_MODEL_ID && id != V5661_MODEL_ID) {
+		sensor_info(sensor, "bad sensor ID expected %x or %x got %x",
+			V5761_MODEL_ID, V5661_MODEL_ID, id);
+		return -ENODEV;
+	}
+
+	return 0;
+}
+
+static int sensor_probe(struct i2c_client *client,
+			const struct i2c_device_id *id)
+{
+	struct device *dev = &client->dev;
+	struct fwnode_handle *endpoint;
+	struct sensor_dev *sensor;
+	int ret;
+
+	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
+	if (!sensor)
+		return -ENOMEM;
+
+	sensor->i2c_client = client;
+	sensor->streaming = false;
+	sensor->fmt.code = MEDIA_BUS_FMT_SGBRG8_1X8;
+	sensor->fmt.width = sensor_mode_data[SENSOR_DEFAULT_MODE].width;
+	sensor->fmt.height = sensor_mode_data[SENSOR_DEFAULT_MODE].height;
+	sensor->current_mode = &sensor_mode_data[SENSOR_DEFAULT_MODE];
+	sensor->fmt.field = V4L2_FIELD_NONE;
+	sensor->fmt.colorspace = V4L2_COLORSPACE_SRGB;
+
+	endpoint = fwnode_graph_get_next_endpoint(
+		of_fwnode_handle(dev->of_node), NULL);
+	if (!endpoint) {
+		dev_err(dev, "endpoint node not found\n");
+		return -EINVAL;
+	}
+
+	ret = v4l2_fwnode_endpoint_parse(endpoint, &sensor->ep);
+	fwnode_handle_put(endpoint);
+	if (ret) {
+		dev_err(dev, "Failed to parse endpoint %d\n", ret);
+		return ret;
+	}
+
+	sensor->xclk = devm_clk_get(dev, "xclk");
+	if (IS_ERR(sensor->xclk)) {
+		dev_err(dev, "failed to get xclk\n");
+		return PTR_ERR(sensor->xclk);
+	}
+	sensor->clk_freq = clk_get_rate(sensor->xclk);
+	if (sensor->clk_freq != 12000000) {
+		dev_err(dev, "Only 12Mhz clock supported. provide %d Hz\n",
+			sensor->clk_freq);
+		return -EINVAL;
+	}
+
+
+	v4l2_i2c_subdev_init(&sensor->sd, client, &sensor_subdev_ops);
+	sensor->sd.flags = V4L2_SUBDEV_FL_HAS_DEVNODE;
+	sensor->pad.flags = MEDIA_PAD_FL_SOURCE;
+	sensor->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
+
+	ret = media_entity_pads_init(&sensor->sd.entity, 1, &sensor->pad);
+	if (ret) {
+		sensor_err(sensor, "pads init failed %d", ret);
+		return ret;
+	}
+
+	/* request optional reset pin */
+	sensor->reset_gpio = devm_gpiod_get_optional(dev, "reset",
+						     GPIOD_OUT_HIGH);
+
+	ret = sensor_get_regulators(sensor);
+	if (ret) {
+		sensor_err(sensor, "failed to get regulators %d", ret);
+		goto entity_cleanup;
+	}
+
+	ret = regulator_bulk_enable(SENSOR_NUM_SUPPLIES, sensor->supplies);
+	if (ret) {
+		sensor_err(sensor, "failed to enable regulators %d", ret);
+		goto entity_cleanup;
+	}
+
+	ret = clk_prepare_enable(sensor->xclk);
+	if (ret) {
+		sensor_err(sensor, "failed to enable clock %d", ret);
+		goto entity_cleanup;
+	}
+
+	mutex_init(&sensor->lock);
+
+	/* apply reset sequence */
+	if (sensor->reset_gpio)
+		sensor_apply_reset(sensor);
+
+	ret = sensor_detect(sensor);
+	if (ret) {
+		sensor_err(sensor, "sensor detect failed %d", ret);
+		goto disable_clock;
+	}
+
+	/*ret = sensor_init_controls(sensor);
+	if (ret) {
+		sensor_err(sensor, "controls initialization failed %d", ret);
+		goto disable_clock;
+	}*/
+
+	ret = v4l2_async_register_subdev(&sensor->sd);
+	if (ret) {
+		sensor_err(sensor, "async subdev register failed %d", ret);
+		goto disable_clock;
+	}
+
+	sensor_info(sensor, "vx5y61 probe successfully");
+
+	return 0;
+
+disable_clock:
+	clk_disable_unprepare(sensor->xclk);
+entity_cleanup:
+	mutex_destroy(&sensor->lock);
+	media_entity_cleanup(&sensor->sd.entity);
+	return ret;
+}
+
+static int sensor_remove(struct i2c_client *client)
+{
+	struct v4l2_subdev *sd = i2c_get_clientdata(client);
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+
+	v4l2_async_unregister_subdev(&sensor->sd);
+	clk_disable_unprepare(sensor->xclk);
+	mutex_destroy(&sensor->lock);
+	media_entity_cleanup(&sensor->sd.entity);
+
+	return 0;
+}
+
+static const struct i2c_device_id vx5y61_id[] = {
+	{"vx5y61", 0},
+	{},
+};
+MODULE_DEVICE_TABLE(i2c, vx5y61_id);
+
+static const struct of_device_id vx5y61_dt_ids[] = {
+	{ .compatible = "st,vx5y61" },
+	{ /* sentinel */ }
+};
+MODULE_DEVICE_TABLE(of, vx5y61_dt_ids);
+
+static struct i2c_driver vx5y61_i2c_driver = {
+	.driver = {
+		.name  = "vx5y61",
+		.of_match_table = vx5y61_dt_ids,
+	},
+	.id_table = vx5y61_id,
+	.probe    = sensor_probe,
+	.remove   = sensor_remove,
+};
+
+module_i2c_driver(vx5y61_i2c_driver);
+
+MODULE_DESCRIPTION("Vx5y61 Camera Subdev Driver");
+MODULE_LICENSE("GPL");
+MODULE_VERSION(VX5Y61_VERSION);

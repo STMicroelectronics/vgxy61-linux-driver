@@ -1,0 +1,40 @@
+* vx5y61 sensor family
+
+Required Properties:
+- compatible: should be "st,vx5y61"
+- clocks: reference to the xclk input clock.
+- clock-names: should be "xclk".
+- VCORE-supply: sensor digital core supply. Must be 1.2 volts.
+- VDDIO-supply: sensor digital IO supply. Must be 1.8 volts.
+- VANA-supply: sensor analog supply. Must be 2.8 volts.
+- AVDDRT-supply: sensor internal regulator supply. Must be 2.8 volts.
+
+Optional Properties:
+- reset-gpios: reference to the GPIO connected to the reset pin, if any.
+                           This is an active low signal to the vx5y61.
+
+The device node must contain one 'port' child node for its digital output
+video port, in accordance with the video interface bindings defined in
+Documentation/devicetree/bindings/media/video-interfaces.txt.
+
+Example:
+
+&i2c1 {
+        vg5761: vg5761@10 {
+                compatible = "st,vx5y61";
+                reg = <0x10>;
+                status = "okay";
+                clocks = <&clk_ext_camera>;
+                clock-names = "xclk";
+                VCORE-supply = <&v1v2>;
+                VDDIO-supply = <&v1v8>;
+                VANA-supply = <&v2v8>;
+                AVDDRT-supply = <&v2v8>;
+                reset-gpios = <&mfxgpio 18 GPIO_ACTIVE_LOW>;
+                port {
+                        camera2: endpoint {
+                                remote-endpoint = <&dcmi_0>;
+                        };
+                };
+        };
+};

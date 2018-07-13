@@ -1,0 +1,1 @@
+obj-$(CONFIG_DRIVER_VX5Y61)     += vx5y61.o
