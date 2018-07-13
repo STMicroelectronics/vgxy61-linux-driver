@@ -344,6 +344,7 @@ static int sensor_detect(struct sensor_dev *sensor)
 			V5761_MODEL_ID, V5661_MODEL_ID, id);
 		return -ENODEV;
 	}
+	sensor_dbg(3, sensor, "detected sensor id = 0x%04x", id);
 
 	return 0;
 }
@@ -502,6 +503,6 @@ static struct i2c_driver vx5y61_i2c_driver = {
 
 module_i2c_driver(vx5y61_i2c_driver);
 
-MODULE_DESCRIPTION("Vx5y61 Camera Subdev Driver");
+MODULE_DESCRIPTION("vx5y61 Camera Subdev Driver");
 MODULE_LICENSE("GPL");
 MODULE_VERSION(VX5Y61_VERSION);
