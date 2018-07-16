@@ -44,9 +44,18 @@
 
 #define VX5Y61_VERSION					"0.1.0"
 
+#define WRITE_MULTIPLE_CHUNK_MAX			16
+
 #define DEVICE_MODEL_ID_REG				0x0000
 #define V5661_MODEL_ID					0x5661
 #define V5761_MODEL_ID					0x5761
+#define DEVICE_FWPATCH_REVISION				0x0016
+#define DEVICE_SYSTEM_FSM				0x0020
+#define SENSOR_SW_STBY					0x03
+#define DEVICE_NVM					0x0023
+#define SENSOR_NVM_OK					0x04
+
+#define DEVICE_STBY					0x0201
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
 
@@ -58,8 +67,12 @@ MODULE_PARM_DESC(debug, "Debug level 0-3");
 		v4l2_dbg(level, debug, &(dev)->sd, fmt, ##arg)
 #define sensor_info(dev, fmt, arg...)   \
 		v4l2_info(&(dev)->sd, fmt, ##arg)
+#define sensor_warn(dev, fmt, arg...)    \
+		v4l2_warn(&(dev)->sd, fmt, ##arg)
 #define sensor_err(dev, fmt, arg...)    \
 		v4l2_err(&(dev)->sd, fmt, ##arg)
+
+#include "vx5y61_patch.c"
 
 /* regulator supplies */
 static const char * const sensor_supply_name[] = {
@@ -108,6 +121,16 @@ static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
 	return container_of(sd, struct sensor_dev, sd);
 }
 
+static int get_chunk_size(struct sensor_dev *sensor)
+{
+	int max_write_len = sensor->i2c_client->adapter->quirks->max_write_len -
+			    2;
+
+	max_write_len = min(max_write_len, WRITE_MULTIPLE_CHUNK_MAX);
+
+	return max(max_write_len, 1);
+}
+
 static int sensor_read_reg(struct sensor_dev *sensor, u16 reg, u8 *val)
 {
 	struct i2c_client *client = sensor->i2c_client;
@@ -149,6 +172,84 @@ static int sensor_read_reg16(struct sensor_dev *sensor, u16 reg, u16 *val)
 	if (ret)
 		return ret;
 	*val = ((u16)hi << 8) | (u16)lo;
+
+	return 0;
+}
+
+static int sensor_write_reg(struct sensor_dev *sensor, u16 reg, u8 val)
+{
+	struct i2c_client *client = sensor->i2c_client;
+	struct i2c_msg msg;
+	u8 buf[3];
+	int ret;
+
+	buf[0] = reg >> 8;
+	buf[1] = reg & 0xff;
+	buf[2] = val;
+
+	msg.addr = client->addr;
+	msg.flags = client->flags;
+	msg.buf = buf;
+	msg.len = sizeof(buf);
+
+	ret = i2c_transfer(client->adapter, &msg, 1);
+	if (ret < 0) {
+		sensor_dbg(3, sensor, "%s: i2c_transfer, reg: %x => %d\n",
+			__func__, reg, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
+	const u8 *data, int len)
+{
+	struct i2c_client *client = sensor->i2c_client;
+	struct i2c_msg msg;
+	u8 buf[WRITE_MULTIPLE_CHUNK_MAX + 2];
+	int i;
+	int ret;
+
+	if (len > WRITE_MULTIPLE_CHUNK_MAX)
+		return -EINVAL;
+	buf[0] = reg >> 8;
+	buf[1] = reg & 0xff;
+	for (i = 0; i < len; i++)
+		buf[i+2] = data[i];
+
+	msg.addr = client->addr;
+	msg.flags = client->flags;
+	msg.buf = buf;
+	msg.len = len + 2;
+
+	ret = i2c_transfer(client->adapter, &msg, 1);
+	if (ret < 0) {
+		sensor_err(sensor, "%s: reg: %x => %d\n", __func__, reg, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb, const u8 *array)
+{
+	const int chunk_size = get_chunk_size(sensor);
+	int ret;
+	int sz;
+
+	while (nb) {
+		sz = min(nb, chunk_size);
+		ret = sensor_write_multiple(sensor, reg, array, sz);
+		if (ret < 0) {
+			sensor_dbg(3, sensor, "%s: reg: %x => %d\n",
+				__func__, reg, ret);
+			return ret;
+		}
+		nb -= sz;
+		reg += sz;
+		array += sz;
+	}
 
 	return 0;
 }
@@ -331,20 +432,83 @@ static const struct v4l2_subdev_ops sensor_subdev_ops = {
 	.pad = &sensor_pad_ops,
 };
 
+static int wait_sensor_state(struct sensor_dev *sensor, int state)
+{
+	int ret;
+	u8 st;
+
+	/* FIXME : add timeout */
+	do {
+		ret = sensor_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
+		if (ret)
+			break;
+		sensor_dbg(3, sensor, "got %d / waiting %d => ret = %d", st, state, ret);
+	} while(st != state);
+
+	return ret;
+}
+
+static int sensor_patch(struct sensor_dev *sensor)
+{
+	int ret;
+	u16 patch;
+	u8 reg;
+
+	ret = sensor_write_array(sensor, 0x2000, sizeof(array_0x2000),
+		array_0x2000);
+	if (ret)
+		return ret;
+
+	ret = sensor_write_reg(sensor, DEVICE_STBY, 0x10);
+	if (ret)
+		return ret;
+
+	/* FIXME : add timeout */
+	do {
+		ret = sensor_read_reg(sensor, DEVICE_STBY, &reg);
+		if (ret)
+			return ret;
+	} while (reg);
+
+	ret = sensor_read_reg16(sensor, DEVICE_FWPATCH_REVISION, &patch);
+	if (ret)
+		return ret;
+	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) + DEVICE_FWPATCH_REVISION_MINOR) {
+		sensor_err(sensor, "bad patch version expected %d.%d got %d.%d",
+			DEVICE_FWPATCH_REVISION_MAJOR, DEVICE_FWPATCH_REVISION_MINOR,
+			patch >> 8, patch & 0xff);
+		return -ENODEV;
+	}
+	sensor_info(sensor, "patch %d.%d applied", patch >> 8, patch & 0xff);
+
+	return 0;
+}
+
 static int sensor_detect(struct sensor_dev *sensor)
 {
 	int ret;
 	u16 id = 0;
+	u8 st;
 
 	ret = sensor_read_reg16(sensor, DEVICE_MODEL_ID_REG, &id);
-	if (ret < 0)
+	if (ret)
 		return ret;
 	if (id != V5761_MODEL_ID && id != V5661_MODEL_ID) {
-		sensor_info(sensor, "bad sensor ID expected %x or %x got %x",
+		sensor_warn(sensor, "bad sensor ID expected %x or %x got %x",
 			V5761_MODEL_ID, V5661_MODEL_ID, id);
 		return -ENODEV;
 	}
 	sensor_dbg(3, sensor, "detected sensor id = 0x%04x", id);
+
+	ret = wait_sensor_state(sensor, SENSOR_SW_STBY);
+	if (ret)
+		return ret;
+
+	ret = sensor_read_reg(sensor, DEVICE_NVM, &st);
+	if (ret)
+		return ret;
+	if (st != SENSOR_NVM_OK)
+		sensor_warn(sensor, "Bad nvm state got %d", st);
 
 	return 0;
 }
@@ -439,6 +603,12 @@ static int sensor_probe(struct i2c_client *client,
 	ret = sensor_detect(sensor);
 	if (ret) {
 		sensor_err(sensor, "sensor detect failed %d", ret);
+		goto disable_clock;
+	}
+
+	ret = sensor_patch(sensor);
+	if (ret) {
+		sensor_err(sensor, "sensor patch failed %d", ret);
 		goto disable_clock;
 	}
 
