@@ -222,22 +222,22 @@ static int sensor_write_reg16(struct sensor_dev *sensor, u16 reg, u16 val)
 {
 	int ret;
 
-	ret = sensor_write_reg(sensor, reg, val >> 8);
+	ret = sensor_write_reg(sensor, reg, val & 0xff);
 	if (ret)
 		return ret;
 
-	return sensor_write_reg(sensor, reg + 1, val & 0xff);
+	return sensor_write_reg(sensor, reg + 1, val >> 8);
 }
 
 static int sensor_write_reg32(struct sensor_dev *sensor, u16 reg, u32 val)
 {
 	int ret;
 
-	ret = sensor_write_reg16(sensor, reg, val >> 16);
+	ret = sensor_write_reg16(sensor, reg, val & 0xffff);
 	if (ret)
 		return ret;
 
-	return sensor_write_reg16(sensor, reg + 2, val & 0xffff);
+	return sensor_write_reg16(sensor, reg + 2, val >> 16);
 }
 
 static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
