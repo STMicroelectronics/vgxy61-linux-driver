@@ -52,10 +52,20 @@
 #define DEVICE_FWPATCH_REVISION				0x0016
 #define DEVICE_SYSTEM_FSM				0x0020
 #define SENSOR_SW_STBY					0x03
+#define SENSOR_STREAMING				0x04
 #define DEVICE_NVM					0x0023
 #define SENSOR_NVM_OK					0x04
-
 #define DEVICE_STBY					0x0201
+#define DEVICE_STREAMING				0x0202
+#define DEVICE_EXT_CLOCK				0x0220
+#define DEVICE_CLK_PLL_PREDIV				0x0224
+#define DEVICE_CLK_SYS_PLL_MULT				0x0225
+#define DEVICE_FORMAT_CTRL				0x0305
+#define DEVICE_OIF_CTRL					0x0306
+#define DEVICE_ROI0_START_H				0x0400
+#define DEVICE_ROI0_START_V				0x0402
+#define DEVICE_ROI0_END_H				0x0404
+#define DEVICE_ROI0_END_V				0x0406
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
 
@@ -202,6 +212,28 @@ static int sensor_write_reg(struct sensor_dev *sensor, u16 reg, u8 val)
 	return 0;
 }
 
+static int sensor_write_reg16(struct sensor_dev *sensor, u16 reg, u16 val)
+{
+	int ret;
+
+	ret = sensor_write_reg(sensor, reg, val >> 8);
+	if (ret)
+		return ret;
+
+	return sensor_write_reg(sensor, reg + 1, val & 0xff);
+}
+
+static int sensor_write_reg32(struct sensor_dev *sensor, u16 reg, u32 val)
+{
+	int ret;
+
+	ret = sensor_write_reg16(sensor, reg, val >> 16);
+	if (ret)
+		return ret;
+
+	return sensor_write_reg16(sensor, reg + 2, val & 0xffff);
+}
+
 static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
 	const u8 *data, int len)
 {
@@ -254,6 +286,23 @@ static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb, const 
 	return 0;
 }
 
+static int wait_sensor_state(struct sensor_dev *sensor, int state)
+{
+	int ret;
+	u8 st;
+
+	/* FIXME : add timeout */
+	do {
+		ret = sensor_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
+		if (ret)
+			break;
+		sensor_dbg(3, sensor, "got %d / waiting %d => ret = %d", st, state, ret);
+	} while(st != state);
+
+	return ret;
+}
+
+
 static int sensor_get_regulators(struct sensor_dev *sensor)
 {
 	int i;
@@ -300,13 +349,76 @@ static int sensor_try_fmt_internal(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static int sensor_stream_enable(struct sensor_dev *sensor)
+{
+	int ret;
+
+	/* configure size */
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_H, 0x0000);
+	if (ret)
+		return ret;
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_H, sensor->current_mode->width - 1);
+	if (ret)
+		return ret;
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_V, 0x0000);
+	if (ret)
+		return ret;
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_V, sensor->current_mode->height - 1);
+	if (ret)
+		return ret;
+
+	/* configure frame rate */
+	/* FIXME : see FRAME_LENGTH */
+
+	/* start streaming */
+	ret = sensor_write_reg(sensor, DEVICE_STREAMING, 2);
+	if (ret)
+		return ret;
+
+	ret = wait_sensor_state(sensor, SENSOR_STREAMING);
+	if (ret)
+		return ret;
+
+	return 0;
+}
+
+static int sensor_stream_disable(struct sensor_dev *sensor)
+{
+	int ret;
+
+	ret = sensor_write_reg(sensor, DEVICE_STREAMING, 1);
+	if (ret)
+		return ret;
+
+	ret = wait_sensor_state(sensor, SENSOR_SW_STBY);
+	if (ret)
+		return ret;
+
+	return 0;
+}
+
 static int sensor_s_stream(struct v4l2_subdev *sd, int enable)
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
+	int ret = 0;
 
-	sensor_err(sensor, "FIXME : implement %s", __func__);
+	mutex_lock(&sensor->lock);
+	sensor_dbg(1, sensor, "%s : requested %d / current = %d", __func__,
+		enable, sensor->streaming);
+	if (sensor->streaming == enable)
+		goto out;
 
-	return -EINVAL;
+	ret = enable ? sensor_stream_enable(sensor) :
+		       sensor_stream_disable(sensor);
+	if (!ret)
+		sensor->streaming = enable;
+
+out:
+	sensor_dbg(1, sensor, "%s current now = %d / %d", __func__,
+		sensor->streaming, ret);
+	mutex_unlock(&sensor->lock);
+
+	return ret;
 }
 
 static int sensor_enum_mbus_code(struct v4l2_subdev *sd,
@@ -432,20 +544,30 @@ static const struct v4l2_subdev_ops sensor_subdev_ops = {
 	.pad = &sensor_pad_ops,
 };
 
-static int wait_sensor_state(struct sensor_dev *sensor, int state)
+static int sensor_configure(struct sensor_dev *sensor)
 {
 	int ret;
-	u8 st;
 
-	/* FIXME : add timeout */
-	do {
-		ret = sensor_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
-		if (ret)
-			break;
-		sensor_dbg(3, sensor, "got %d / waiting %d => ret = %d", st, state, ret);
-	} while(st != state);
+	/* configure clocks */
+	ret = sensor_write_reg32(sensor, DEVICE_EXT_CLOCK, 12000000);
+	if (ret)
+		return ret;
+	ret = sensor_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, 2);
+	if (ret)
+		return ret;
+	ret = sensor_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, 134);
+	if (ret)
+		return ret;
+	/* configure interface */
+	ret = sensor_write_reg(sensor, DEVICE_FORMAT_CTRL, 8);
+	if (ret)
+		return ret;
+	ret = sensor_write_reg16(sensor, DEVICE_OIF_CTRL, (3 << 13) + (2 << 10) +
+		(1 << 7) + (0 << 4) + 2);
+	if (ret)
+		return ret;
 
-	return ret;
+	return 0;
 }
 
 static int sensor_patch(struct sensor_dev *sensor)
@@ -609,6 +731,12 @@ static int sensor_probe(struct i2c_client *client,
 	ret = sensor_patch(sensor);
 	if (ret) {
 		sensor_err(sensor, "sensor patch failed %d", ret);
+		goto disable_clock;
+	}
+
+	ret = sensor_configure(sensor);
+	if (ret) {
+		sensor_err(sensor, "sensor configuration failed %d", ret);
 		goto disable_clock;
 	}
 
