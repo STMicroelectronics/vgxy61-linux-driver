@@ -131,6 +131,12 @@ static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
 	return container_of(sd, struct sensor_dev, sd);
 }
 
+static inline struct v4l2_subdev *ctrl_to_sd(struct v4l2_ctrl *ctrl)
+{
+	return &container_of(ctrl->handler, struct sensor_dev,
+		ctrl_handler)->sd;
+}
+
 static int get_chunk_size(struct sensor_dev *sensor)
 {
 	int max_write_len = sensor->i2c_client->adapter->quirks->max_write_len -
@@ -523,6 +529,77 @@ static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static s32 get_pixel_rate(struct sensor_dev *sensor)
+{
+	return (800000000 * 2) / 8;
+}
+
+static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
+{
+	//struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
+	//struct sensor_dev *sensor = to_sensor_dev(sd);
+	int ret;
+
+	switch (ctrl->id) {
+	default:
+		ret = -EINVAL;
+		break;
+	}
+
+	return ret;
+}
+
+static int sensor_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+	int ret;
+
+	switch (ctrl->id) {
+	case V4L2_CID_PIXEL_RATE:
+		ctrl->cur.val = get_pixel_rate(sensor);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+
+	return ret;
+}
+
+static const struct v4l2_ctrl_ops sensor_ctrl_ops = {
+	.g_volatile_ctrl = sensor_g_volatile_ctrl,
+	.s_ctrl = sensor_s_ctrl,
+};
+
+static int sensor_init_controls(struct sensor_dev *sensor)
+{
+	const struct v4l2_ctrl_ops *ops = &sensor_ctrl_ops;
+	struct v4l2_ctrl_handler *hdl = &sensor->ctrl_handler;
+	struct v4l2_ctrl *ctrl;
+	int ret;
+
+	v4l2_ctrl_handler_init(hdl, 2);
+	/* we can use our own mutex for the ctrl lock */
+	hdl->lock = &sensor->lock;
+	/* add V4L2_CID_PIXEL_RATE */
+	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
+		get_pixel_rate(sensor));
+	ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE | V4L2_CTRL_FLAG_READ_ONLY;
+
+	if (hdl->error) {
+		ret = hdl->error;
+		goto free_ctrls;
+	}
+
+	sensor->sd.ctrl_handler = hdl;
+	return 0;
+
+free_ctrls:
+	v4l2_ctrl_handler_free(hdl);
+	return ret;
+}
+
 static const struct v4l2_subdev_core_ops sensor_core_ops = {
 };
 
@@ -740,11 +817,11 @@ static int sensor_probe(struct i2c_client *client,
 		goto disable_clock;
 	}
 
-	/*ret = sensor_init_controls(sensor);
+	ret = sensor_init_controls(sensor);
 	if (ret) {
 		sensor_err(sensor, "controls initialization failed %d", ret);
 		goto disable_clock;
-	}*/
+	}
 
 	ret = v4l2_async_register_subdev(&sensor->sd);
 	if (ret) {
