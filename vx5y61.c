@@ -126,6 +126,8 @@ struct sensor_dev {
 	struct gpio_desc *reset_gpio;
 	struct clk *xclk;
 	u32 clk_freq;
+	int sensor_width;
+	int sensor_height;
 	/* lock to protect all members below */
 	struct mutex lock;
 	bool streaming;
@@ -372,8 +374,8 @@ static int sensor_try_fmt_internal(struct v4l2_subdev *sd,
 
 static int sensor_stream_enable(struct sensor_dev *sensor)
 {
-	const int center_x = 1944 / 2;
-	const int center_y = 1204 / 2;
+	int center_x = sensor->sensor_width / 2;
+	int center_y = sensor->sensor_height / 2;
 	int scale = 1 << sensor->current_mode->bin_mode;
 	int width = sensor->current_mode->width * scale;
 	int height = sensor->current_mode->height * scale;
@@ -737,6 +739,8 @@ static int sensor_detect(struct sensor_dev *sensor)
 		return -ENODEV;
 	}
 	sensor_dbg(3, sensor, "detected sensor id = 0x%04x", id);
+	sensor->sensor_width = id == V5761_MODEL_ID ? 1944 : 1464;
+	sensor->sensor_height = id == V5761_MODEL_ID ? 1204 : 1104;
 
 	ret = wait_sensor_state(sensor, SENSOR_SW_STBY);
 	if (ret)
