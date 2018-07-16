@@ -294,16 +294,23 @@ static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb, const 
 
 static int wait_sensor_state(struct sensor_dev *sensor, int state)
 {
+	const int loop_delay_ms = 10;
+	const int timeout_ms = 500;
+	int loop_nb = timeout_ms / loop_delay_ms;
 	int ret;
 	u8 st;
 
-	/* FIXME : add timeout */
-	do {
+	while (--loop_nb) {
 		ret = sensor_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
 		if (ret)
 			break;
 		sensor_dbg(3, sensor, "got %d / waiting %d => ret = %d", st, state, ret);
-	} while(st != state);
+		if (st == state)
+			break;
+		msleep(loop_delay_ms);
+	}
+	if (!loop_nb)
+		return -ETIMEDOUT;
 
 	return ret;
 }
