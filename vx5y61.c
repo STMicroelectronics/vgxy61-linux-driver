@@ -67,6 +67,7 @@
 #define DEVICE_ROI0_END_H				0x0404
 #define DEVICE_ROI0_END_V				0x0406
 #define DEVICE_FRAME_CONTENT_CTRL			0x0478
+#define DEVICE_HDR_CTRL					0x0532
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
 
@@ -104,10 +105,11 @@ struct sensor_mode_info {
 	enum sensor_mode_id id;
 	u32 width;
 	u32 height;
+	int bin_mode;
 };
 
 static const struct sensor_mode_info sensor_mode_data[SENSOR_NUM_MODES] = {
-	{SENSOR_MODE_VGA_640_480, 640, 480}
+	{SENSOR_MODE_VGA_640_480, 640, 480, 1}
 };
 
 struct sensor_dev {
@@ -365,19 +367,28 @@ static int sensor_try_fmt_internal(struct v4l2_subdev *sd,
 
 static int sensor_stream_enable(struct sensor_dev *sensor)
 {
+	const int center_x = 1944 / 2;
+	const int center_y = 1204 / 2;
+	int scale = 1 << sensor->current_mode->bin_mode;
+	int width = sensor->current_mode->width * scale;
+	int height = sensor->current_mode->height * scale;
 	int ret;
 
 	/* configure size */
-	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_H, 0x0000);
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_H,
+		center_x - width / 2);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_H, sensor->current_mode->width - 1);
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_H,
+		center_x + width / 2 -1);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_V, 0x0000);
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_V,
+		center_y - height / 2);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_V, sensor->current_mode->height - 1);
+	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_V,
+		center_y + height / 2 - 1);
 	if (ret)
 		return ret;
 
@@ -657,6 +668,12 @@ static int sensor_configure(struct sensor_dev *sensor)
 	ret = sensor_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL, 1);
 	if (ret)
 		return ret;
+	/* and hdr linearize mode */
+	ret = sensor_write_reg(sensor, DEVICE_HDR_CTRL, 1);
+	if (ret)
+		return ret;
+
+	ret = sensor_write_reg(sensor, 0x530, 1);
 
 	return 0;
 }
