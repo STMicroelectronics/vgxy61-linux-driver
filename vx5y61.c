@@ -67,6 +67,7 @@
 #define DEVICE_ROI0_END_H				0x0404
 #define DEVICE_ROI0_END_V				0x0406
 #define DEVICE_FRAME_CONTENT_CTRL			0x0478
+#define DEVICE_READOUT_CTRL				0x0530
 #define DEVICE_HDR_CTRL					0x0532
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
@@ -97,7 +98,9 @@ static const char * const sensor_supply_name[] = {
 #define SENSOR_NUM_SUPPLIES ARRAY_SIZE(sensor_supply_name)
 
 enum sensor_mode_id {
+	SENSOR_MODE_QVGA_320_240,
 	SENSOR_MODE_VGA_640_480,
+	SENSOR_MODE_720P_1280_720,
 	SENSOR_NUM_MODES,
 };
 
@@ -109,7 +112,9 @@ struct sensor_mode_info {
 };
 
 static const struct sensor_mode_info sensor_mode_data[SENSOR_NUM_MODES] = {
-	{SENSOR_MODE_VGA_640_480, 640, 480, 1}
+	{SENSOR_MODE_QVGA_320_240, 320, 240, 2},
+	{SENSOR_MODE_VGA_640_480, 640, 480, 1},
+	{SENSOR_MODE_720P_1280_720, 1280, 720, 0},
 };
 
 struct sensor_dev {
@@ -374,7 +379,10 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 	int height = sensor->current_mode->height * scale;
 	int ret;
 
-	/* configure size */
+	/* configure size and bin mode */
+	ret = sensor_write_reg(sensor, DEVICE_READOUT_CTRL, sensor->current_mode->bin_mode);
+	if (ret)
+		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_H,
 		center_x - width / 2);
 	if (ret)
