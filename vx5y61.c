@@ -66,6 +66,7 @@
 #define DEVICE_ROI0_START_V				0x0402
 #define DEVICE_ROI0_END_H				0x0404
 #define DEVICE_ROI0_END_V				0x0406
+#define DEVICE_FRAME_CONTENT_CTRL			0x0478
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
 
@@ -538,7 +539,7 @@ static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 
 static s32 get_pixel_rate(struct sensor_dev *sensor)
 {
-	return (800000000 * 2) / 8;
+	return (804000000 * 2/*nb_of_lane*/) / 8/*bpp*/;
 }
 
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
@@ -632,6 +633,7 @@ static int sensor_configure(struct sensor_dev *sensor)
 {
 	int ret;
 
+	/* we output compressed RAW8 */
 	/* configure clocks */
 	ret = sensor_write_reg32(sensor, DEVICE_EXT_CLOCK, 12000000);
 	if (ret)
@@ -646,8 +648,13 @@ static int sensor_configure(struct sensor_dev *sensor)
 	ret = sensor_write_reg(sensor, DEVICE_FORMAT_CTRL, 8);
 	if (ret)
 		return ret;
+	/* FIXME : adapt according to ep */
 	ret = sensor_write_reg16(sensor, DEVICE_OIF_CTRL, (3 << 13) + (2 << 10) +
 		(1 << 7) + (0 << 4) + 2);
+	if (ret)
+		return ret;
+	/* enable pwm compression */
+	ret = sensor_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL, 1);
 	if (ret)
 		return ret;
 
