@@ -60,6 +60,7 @@
 #define DEVICE_EXT_CLOCK				0x0220
 #define DEVICE_CLK_PLL_PREDIV				0x0224
 #define DEVICE_CLK_SYS_PLL_MULT				0x0225
+#define DEVICE_ORIENTATION				0x0302
 #define DEVICE_FORMAT_CTRL				0x0305
 #define DEVICE_OIF_CTRL					0x0306
 #define DEVICE_ROI0_START_H				0x0400
@@ -144,6 +145,8 @@ struct sensor_dev {
 	struct v4l2_mbus_framefmt fmt;
 	const struct sensor_mode_info *current_mode;
 	struct v4l2_fract frame_interval;
+	bool hflip;
+	bool vflip;
 };
 
 static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
@@ -724,6 +727,19 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
 			ctrl->val);
 		break;
+	case V4L2_CID_VFLIP:
+	case V4L2_CID_HFLIP:
+		if (sensor->streaming) {
+			ret = -EBUSY;
+			break;
+		}
+		if (ctrl->id == V4L2_CID_VFLIP)
+			sensor->vflip = ctrl->val;
+		if (ctrl->id == V4L2_CID_HFLIP)
+			sensor->hflip = ctrl->val;
+		ret = sensor_write_reg(sensor, DEVICE_ORIENTATION,
+			sensor->hflip | (sensor->vflip << 1));
+		break;
 	case V4L2_CID_EXPO_SHORT:
 		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
 			ctrl->val);
@@ -801,6 +817,9 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	v4l2_ctrl_new_custom(hdl, &sensor_expo_long_ctrl, NULL);
 	/* add V4L2_CID_EXPO_SHORT */
 	v4l2_ctrl_new_custom(hdl, &sensor_expo_short_ctrl, NULL);
+	/* add flipping */
+	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1, 0);
+	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 		get_pixel_rate(sensor));
