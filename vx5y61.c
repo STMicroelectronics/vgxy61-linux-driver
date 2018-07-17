@@ -67,6 +67,7 @@
 #define DEVICE_ROI0_END_H				0x0404
 #define DEVICE_ROI0_END_V				0x0406
 #define DEVICE_FRAME_CONTENT_CTRL			0x0478
+#define DEVICE_FRAME_LENGTH				0x051a
 #define DEVICE_READOUT_CTRL				0x0530
 #define DEVICE_HDR_CTRL					0x0532
 
@@ -111,6 +112,8 @@ struct sensor_mode_info {
 	int bin_mode;
 };
 
+const int sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2 };
+
 static const struct sensor_mode_info sensor_mode_data[SENSOR_NUM_MODES] = {
 	{SENSOR_MODE_QVGA_320_240, 320, 240, 2},
 	{SENSOR_MODE_VGA_640_480, 640, 480, 1},
@@ -130,10 +133,11 @@ struct sensor_dev {
 	int sensor_height;
 	/* lock to protect all members below */
 	struct mutex lock;
+	struct v4l2_ctrl_handler ctrl_handler;
 	bool streaming;
 	struct v4l2_mbus_framefmt fmt;
-	struct v4l2_ctrl_handler ctrl_handler;
 	const struct sensor_mode_info *current_mode;
+	struct v4l2_fract frame_interval;
 };
 
 static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
@@ -325,6 +329,16 @@ static int wait_sensor_state(struct sensor_dev *sensor, int state)
 	return ret;
 }
 
+static int set_frame_rate(struct sensor_dev *sensor)
+{
+	const int pclk = 160800000;
+	const int line_length = 2040;
+	u16 frame_length;
+
+	frame_length = pclk / (line_length * sensor->frame_interval.denominator);
+
+	return sensor_write_reg16(sensor, DEVICE_FRAME_LENGTH, frame_length);
+}
 
 static int sensor_get_regulators(struct sensor_dev *sensor)
 {
@@ -403,7 +417,10 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 		return ret;
 
 	/* configure frame rate */
-	/* FIXME : see FRAME_LENGTH */
+	ret = set_frame_rate(sensor);
+	if (ret)
+		return ret;
+
 
 	/* start streaming */
 	ret = sensor_write_reg(sensor, DEVICE_STREAMING, 2);
@@ -453,6 +470,64 @@ out:
 		sensor->streaming, ret);
 	mutex_unlock(&sensor->lock);
 
+	return ret;
+}
+
+static int sensor_g_frame_interval(struct v4l2_subdev *sd,
+				   struct v4l2_subdev_frame_interval *fi)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+
+	mutex_lock(&sensor->lock);
+	fi->interval = sensor->frame_interval;
+	mutex_unlock(&sensor->lock);
+
+	return 0;
+}
+
+static int sensor_s_frame_interval(struct v4l2_subdev *sd,
+				   struct v4l2_subdev_frame_interval *fi)
+{
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+	u64 req_int, err, min_err = ~0ULL;
+	u64 test_int;
+	int i;
+	int ret;
+
+	if (fi->pad != 0)
+		return -EINVAL;
+
+	if (fi->interval.denominator == 0)
+		return -EINVAL;
+
+	mutex_lock(&sensor->lock);
+
+	if (sensor->streaming) {
+		ret = -EBUSY;
+		goto out;
+	}
+
+	sensor_dbg(2, sensor, "%s request %d/%d\n", __func__,
+		fi->interval.numerator, fi->interval.denominator);
+	/* find nearest period */
+	req_int = div64_u64((u64)(fi->interval.numerator * 10000),
+		fi->interval.denominator);
+	for (i = 0; i < ARRAY_SIZE(sensor_frame_rates); i++) {
+		test_int = div64_u64((u64)10000, sensor_frame_rates[i]);
+		err = abs(test_int - req_int);
+		if (err < min_err) {
+			fi->interval.numerator = 1;
+			fi->interval.denominator = sensor_frame_rates[i];
+			min_err = err;
+		}
+	}
+	sensor->frame_interval = fi->interval;
+	sensor_dbg(2, sensor, "%s set     %d/%d\n", __func__,
+		fi->interval.numerator, fi->interval.denominator);
+
+	ret = 0;
+out:
+	mutex_unlock(&sensor->lock);
 	return ret;
 }
 
@@ -558,6 +633,31 @@ static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
+	struct v4l2_subdev_pad_config *cfg,
+	struct v4l2_subdev_frame_interval_enum *fie)
+{
+	int i;
+
+	if (fie->pad != 0)
+		return -EINVAL;
+	if (fie->index >= ARRAY_SIZE(sensor_frame_rates))
+		return -EINVAL;
+	for (i = SENSOR_NUM_MODES - 1; i >= 0; i--) {
+		const struct sensor_mode_info *mode = &sensor_mode_data[i];
+
+		if (mode->width == fie->width && mode->height == fie->height)
+			break;
+	}
+	if (i < 0)
+		return -EINVAL;
+
+	fie->interval.numerator = 1;
+	fie->interval.denominator = sensor_frame_rates[fie->index];
+
+	return 0;
+}
+
 static s32 get_pixel_rate(struct sensor_dev *sensor)
 {
 	return (804000000 * 2/*nb_of_lane*/) / 8/*bpp*/;
@@ -634,6 +734,8 @@ static const struct v4l2_subdev_core_ops sensor_core_ops = {
 
 static const struct v4l2_subdev_video_ops sensor_video_ops = {
 	.s_stream = sensor_s_stream,
+	.g_frame_interval = sensor_g_frame_interval,
+	.s_frame_interval = sensor_s_frame_interval,
 };
 
 static const struct v4l2_subdev_pad_ops sensor_pad_ops = {
@@ -641,7 +743,7 @@ static const struct v4l2_subdev_pad_ops sensor_pad_ops = {
 	.get_fmt = sensor_get_fmt,
 	.set_fmt = sensor_set_fmt,
 	.enum_frame_size = sensor_enum_frame_size,
-	//.enum_frame_interval = sensor_enum_frame_interval,
+	.enum_frame_interval = sensor_enum_frame_interval,
 };
 
 static const struct v4l2_subdev_ops sensor_subdev_ops = {
@@ -775,6 +877,8 @@ static int sensor_probe(struct i2c_client *client,
 	sensor->current_mode = &sensor_mode_data[SENSOR_DEFAULT_MODE];
 	sensor->fmt.field = V4L2_FIELD_NONE;
 	sensor->fmt.colorspace = V4L2_COLORSPACE_SRGB;
+	sensor->frame_interval.numerator = 1;
+	sensor->frame_interval.denominator = 60;
 
 	endpoint = fwnode_graph_get_next_endpoint(
 		of_fwnode_handle(dev->of_node), NULL);
