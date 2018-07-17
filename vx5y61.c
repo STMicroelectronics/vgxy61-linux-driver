@@ -785,8 +785,6 @@ static int sensor_configure(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 
-	ret = sensor_write_reg(sensor, 0x530, 1);
-
 	return 0;
 }
 
