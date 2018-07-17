@@ -67,9 +67,15 @@
 #define DEVICE_ROI0_END_H				0x0404
 #define DEVICE_ROI0_END_V				0x0406
 #define DEVICE_FRAME_CONTENT_CTRL			0x0478
+#define DEVICE_COARSE_EXPOSURE_LONG			0x0500
+#define DEVICE_COARSE_EXPOSURE_SHORT			0x0504
+#define DEVICE_ANALOG_GAIN				0x0508
 #define DEVICE_FRAME_LENGTH				0x051a
 #define DEVICE_READOUT_CTRL				0x0530
 #define DEVICE_HDR_CTRL					0x0532
+
+#define V4L2_CID_EXPO_LONG			(V4L2_CID_USER_BASE | 0x1001)
+#define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
 
@@ -700,11 +706,28 @@ static s32 get_pixel_rate(struct sensor_dev *sensor)
 
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 {
-	//struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
-	//struct sensor_dev *sensor = to_sensor_dev(sd);
+	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
+	struct sensor_dev *sensor = to_sensor_dev(sd);
 	int ret;
 
 	switch (ctrl->id) {
+	case V4L2_CID_EXPOSURE:
+		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
+			ctrl->val);
+		ret |= sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
+			ctrl->val * 10);
+		break;
+	case V4L2_CID_GAIN:
+		ret = sensor_write_reg(sensor, DEVICE_ANALOG_GAIN, ctrl->val);
+		break;
+	case V4L2_CID_EXPO_LONG:
+		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
+			ctrl->val);
+		break;
+	case V4L2_CID_EXPO_SHORT:
+		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
+			ctrl->val);
+		break;
 	default:
 		ret = -EINVAL;
 		break;
@@ -736,6 +759,30 @@ static const struct v4l2_ctrl_ops sensor_ctrl_ops = {
 	.s_ctrl = sensor_s_ctrl,
 };
 
+static const struct v4l2_ctrl_config sensor_expo_long_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_EXPO_LONG,
+	.name		= "long exposure in line number",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= 10,
+	.max		= 65535,
+	.step		= 1,
+	.def		= 200,
+	.flags		= 0,
+};
+
+static const struct v4l2_ctrl_config sensor_expo_short_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_EXPO_SHORT,
+	.name		= "short exposure in line number",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= 0,
+	.max		= 65535,
+	.step		= 1,
+	.def		= 20,
+	.flags		= 0,
+};
+
 static int sensor_init_controls(struct sensor_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &sensor_ctrl_ops;
@@ -743,9 +790,17 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	struct v4l2_ctrl *ctrl;
 	int ret;
 
-	v4l2_ctrl_handler_init(hdl, 2);
+	v4l2_ctrl_handler_init(hdl, 16);
 	/* we can use our own mutex for the ctrl lock */
 	hdl->lock = &sensor->lock;
+	/* V4L2_CID_EXPOSURE */
+	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE, 1, 40, 1, 20);
+	/* V4L2_CID_GAIN */
+	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_GAIN, 0, 29, 1, 0);
+	/* add V4L2_CID_EXPO_LONG */
+	v4l2_ctrl_new_custom(hdl, &sensor_expo_long_ctrl, NULL);
+	/* add V4L2_CID_EXPO_SHORT */
+	v4l2_ctrl_new_custom(hdl, &sensor_expo_short_ctrl, NULL);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 		get_pixel_rate(sensor));
