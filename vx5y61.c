@@ -75,7 +75,7 @@
 
 static int debug = 3;
 module_param(debug, int, 0644);
-MODULE_PARM_DESC(debug, "Debug level 0-3");
+MODULE_PARM_DESC(debug, "Debug level 0-4");
 
 #define sensor_dbg(level, dev, fmt, arg...)     \
 		v4l2_dbg(level, debug, &(dev)->sd, fmt, ##arg)
@@ -183,7 +183,7 @@ static int sensor_read_reg(struct sensor_dev *sensor, u16 reg, u8 *val)
 
 	ret = i2c_transfer(client->adapter, msg, 2);
 	if (ret < 0) {
-		sensor_err(sensor, "%s: reg: %x => %d\n", __func__, reg, ret);
+		sensor_err(sensor, "%s: reg: %x => %d", __func__, reg, ret);
 		return ret;
 	}
 
@@ -224,8 +224,7 @@ static int sensor_write_reg(struct sensor_dev *sensor, u16 reg, u8 val)
 
 	ret = i2c_transfer(client->adapter, &msg, 1);
 	if (ret < 0) {
-		sensor_dbg(3, sensor, "%s: i2c_transfer, reg: %x => %d\n",
-			__func__, reg, ret);
+		sensor_err(sensor, "%s: reg: %x => %d", __func__, reg, ret);
 		return ret;
 	}
 
@@ -277,14 +276,15 @@ static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
 
 	ret = i2c_transfer(client->adapter, &msg, 1);
 	if (ret < 0) {
-		sensor_err(sensor, "%s: reg: %x => %d\n", __func__, reg, ret);
+		sensor_err(sensor, "%s: reg: %x => %d", __func__, reg, ret);
 		return ret;
 	}
 
 	return 0;
 }
 
-static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb, const u8 *array)
+static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb,
+	const u8 *array)
 {
 	const int chunk_size = get_chunk_size(sensor);
 	int ret;
@@ -293,11 +293,10 @@ static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb, const 
 	while (nb) {
 		sz = min(nb, chunk_size);
 		ret = sensor_write_multiple(sensor, reg, array, sz);
-		if (ret < 0) {
-			sensor_dbg(3, sensor, "%s: reg: %x => %d\n",
-				__func__, reg, ret);
+		sensor_dbg(4, sensor, "%s: reg: %x (%d bytes) => %d", __func__,
+			reg, sz, ret);
+		if (ret < 0)
 			return ret;
-		}
 		nb -= sz;
 		reg += sz;
 		array += sz;
@@ -318,8 +317,33 @@ static int wait_sensor_state(struct sensor_dev *sensor, int state)
 		ret = sensor_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
 		if (ret)
 			break;
-		sensor_dbg(3, sensor, "got %d / waiting %d => ret = %d", st, state, ret);
+		sensor_dbg(3, sensor, "%s: got %d / waiting %d => ret = %d",
+			__func__, st, state, ret);
 		if (st == state)
+			break;
+		msleep(loop_delay_ms);
+	}
+	if (!loop_nb)
+		return -ETIMEDOUT;
+
+	return ret;
+}
+
+static int sensor_poll_reg(struct sensor_dev *sensor, u16 reg, u8 poll_val)
+{
+	const int loop_delay_ms = 10;
+	const int timeout_ms = 500;
+	int loop_nb = timeout_ms / loop_delay_ms;
+	u8 val;
+	int ret;
+
+	while (--loop_nb) {
+		ret = sensor_read_reg(sensor, reg, &val);
+		if (ret)
+			return ret;
+		sensor_dbg(3, sensor, "%s: got %d / waiting %d => ret = %d",
+			__func__, val, poll_val, ret);
+		if (val == poll_val)
 			break;
 		msleep(loop_delay_ms);
 	}
@@ -354,6 +378,7 @@ static int sensor_get_regulators(struct sensor_dev *sensor)
 
 static void sensor_apply_reset(struct sensor_dev *sensor)
 {
+	sensor_dbg(1, sensor, "%s", __func__);
 	gpiod_set_value_cansleep(sensor->reset_gpio, 0);
 	usleep_range(5000, 10000);
 	gpiod_set_value_cansleep(sensor->reset_gpio, 1);
@@ -396,7 +421,8 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 	int ret;
 
 	/* configure size and bin mode */
-	ret = sensor_write_reg(sensor, DEVICE_READOUT_CTRL, sensor->current_mode->bin_mode);
+	ret = sensor_write_reg(sensor, DEVICE_READOUT_CTRL,
+		sensor->current_mode->bin_mode);
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_H,
@@ -421,9 +447,12 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 
-
 	/* start streaming */
 	ret = sensor_write_reg(sensor, DEVICE_STREAMING, 2);
+	if (ret)
+		return ret;
+
+	ret = sensor_poll_reg(sensor, DEVICE_STREAMING, 0);
 	if (ret)
 		return ret;
 
@@ -439,6 +468,10 @@ static int sensor_stream_disable(struct sensor_dev *sensor)
 	int ret;
 
 	ret = sensor_write_reg(sensor, DEVICE_STREAMING, 1);
+	if (ret)
+		return ret;
+
+	ret = sensor_poll_reg(sensor, DEVICE_STREAMING, 0);
 	if (ret)
 		return ret;
 
@@ -507,7 +540,7 @@ static int sensor_s_frame_interval(struct v4l2_subdev *sd,
 		goto out;
 	}
 
-	sensor_dbg(2, sensor, "%s request %d/%d\n", __func__,
+	sensor_dbg(1, sensor, "%s request %d/%d\n", __func__,
 		fi->interval.numerator, fi->interval.denominator);
 	/* find nearest period */
 	req_int = div64_u64((u64)(fi->interval.numerator * 10000),
@@ -522,7 +555,7 @@ static int sensor_s_frame_interval(struct v4l2_subdev *sd,
 		}
 	}
 	sensor->frame_interval = fi->interval;
-	sensor_dbg(2, sensor, "%s set     %d/%d\n", __func__,
+	sensor_dbg(1, sensor, "%s set     %d/%d\n", __func__,
 		fi->interval.numerator, fi->interval.denominator);
 
 	ret = 0;
@@ -537,7 +570,8 @@ static int sensor_enum_mbus_code(struct v4l2_subdev *sd,
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 
-	sensor_dbg(3, sensor, "sensor_enum_mbus_code probe index %d", code->index);
+	sensor_dbg(1, sensor, "sensor_enum_mbus_code probe index %d",
+		code->index);
 	if (code->index >= 1)
 		return -EINVAL;
 
@@ -553,7 +587,7 @@ static int sensor_get_fmt(struct v4l2_subdev *sd,
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 	struct v4l2_mbus_framefmt *fmt;
 
-	sensor_dbg(3, sensor, "sensor_get_fmt probe %d", format->pad);
+	sensor_dbg(1, sensor, "sensor_get_fmt probe %d", format->pad);
 	if (format->pad != 0)
 		return -EINVAL;
 
@@ -583,7 +617,8 @@ static int sensor_set_fmt(struct v4l2_subdev *sd,
 	if (format->pad != 0)
 		return -EINVAL;
 
-	sensor_dbg(3, sensor, "%s %dx%d", __func__, format->format.width, format->format.height);
+	sensor_dbg(1, sensor, "%s %dx%d", __func__, format->format.width,
+		format->format.height);
 
 	mutex_lock(&sensor->lock);
 
@@ -619,7 +654,7 @@ static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 
-	sensor_dbg(3, sensor, "%s for index %d", __func__, fse->index);
+	sensor_dbg(1, sensor, "%s for index %d", __func__, fse->index);
 	if (fse->pad != 0)
 		return -EINVAL;
 	if (fse->index >= SENSOR_NUM_MODES)
@@ -792,7 +827,6 @@ static int sensor_patch(struct sensor_dev *sensor)
 {
 	int ret;
 	u16 patch;
-	u8 reg;
 
 	ret = sensor_write_array(sensor, 0x2000, sizeof(array_0x2000),
 		array_0x2000);
@@ -803,12 +837,9 @@ static int sensor_patch(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 
-	/* FIXME : add timeout */
-	do {
-		ret = sensor_read_reg(sensor, DEVICE_STBY, &reg);
-		if (ret)
-			return ret;
-	} while (reg);
+	ret = sensor_poll_reg(sensor, DEVICE_STBY, 0);
+	if (ret)
+		return ret;
 
 	ret = sensor_read_reg16(sensor, DEVICE_FWPATCH_REVISION, &patch);
 	if (ret)
