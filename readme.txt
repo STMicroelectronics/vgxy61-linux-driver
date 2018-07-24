@@ -25,6 +25,22 @@ media-ctl -d /dev/media0 -V '"vx5y61 4-0010":0[fmt:SGBRG8/1280x720@1/5 field:non
 gst-launch-1.0   v4l2src device=/dev/video0  ! 'video/x-bayer,format=gbrg,width=1280,height=720' ! bayer2rgb ! videoconvert ! fpsdisplaysink video-sink=fbdevsink
 ./yavta/yavta /dev/video0 --file='/run/frame-#.bin' -f SGBRG8 -s 1280x720 --capture=3
 
+* fullhd
+media-ctl -d /dev/media0 -V '"vx5y61 4-0010":0[fmt:SGBRG8/1920x1080@1/5 field:none],"msm_csiphy0":0[fmt:SGBRG8/1920x1080 field:none],"msm_csid0":0[fmt:SGBRG8/1920x1080 field:none],"msm_ispif0":0[fmt:SGBRG8/1920x1080 field:none],"msm_vfe0_rdi0":0[fmt:SGBRG8/1920x1080 field:none]'
+gst-launch-1.0   v4l2src device=/dev/video0  ! 'video/x-bayer,format=gbrg,width=1920,height=1080' ! bayer2rgb ! videoconvert ! fpsdisplaysink video-sink=fbdevsink
+./yavta/yavta /dev/video0 --file='/run/frame-#.bin' -f SGBRG8 -s 1920x1080 --capture=3
+
+* streaming on host first
+gst-launch-1.0 udpsrc port=1234 ! application/x-rtp,encoding-name=H264,payload=96 ! rtph264depay ! h264parse ! avdec_h264 ! videoconvert ! fpsdisplaysink video-sink=autovideosink
+* on target then
+media-ctl -d /dev/media0 -V '"vx5y61 4-0010":0[fmt:SGBRG8/640x480@1/15 field:none],"msm_csiphy0":0[fmt:SGBRG8/640x480 field:none],"msm_csid0":0[fmt:SGBRG8/640x480 field:none],"msm_ispif0":0[fmt:SGBRG8/640x480 field:none],"msm_vfe0_rdi0":0[fmt:SGBRG8/640x480 field:none]'
+gst-launch-1.0   v4l2src device=/dev/video0  ! 'video/x-bayer,format=gbrg,width=640,height=480' ! bayer2rgb ! videoconvert ! v4l2h264enc extra-controls="controls,h264_entropy_mode=1,video_bitrate=5000000;" ! h264parse config-interval=1 ! rtph264pay ! udpsink host=10.129.172.100 port=1234
+
+** mjpeg je monte a 50 hz en vga
+media-ctl -d /dev/media0 -V '"vx5y61 4-0010":0[fmt:SGBRG8/640x480@1/60 field:none],"msm_csiphy0":0[fmt:SGBRG8/640x480 field:none],"msm_csid0":0[fmt:SGBRG8/640x480 field:none],"msm_ispif0":0[fmt:SGBRG8/640x480 field:none],"msm_vfe0_rdi0":0[fmt:SGBRG8/640x480 field:none]'
+gst-launch-1.0 udpsrc port=5000 ! application/x-rtp,encoding-name=JPEG,payload=26 ! rtpjpegdepay ! jpegdec ! videoconvert ! fpsdisplaysink video-sink=autovideosink
+gst-launch-1.0   v4l2src device=/dev/video0  ! 'video/x-bayer,format=gbrg,width=640,height=480' ! bayer2rgb ! videoconvert ! 'video/x-raw,format=I420' ! queue ! jpegenc ! rtpjpegpay ! udpsink host=10.129.172.100 port=5000
+
 * rpi3
 
 sudo insmod  vx5y61.ko debug=3

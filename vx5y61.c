@@ -109,6 +109,7 @@ enum sensor_mode_id {
 	SENSOR_MODE_QVGA_320_240,
 	SENSOR_MODE_VGA_640_480,
 	SENSOR_MODE_720P_1280_720,
+	SENSOR_MODE_FULLHD_1920x1080,
 	SENSOR_NUM_MODES,
 };
 
@@ -125,6 +126,7 @@ static const struct sensor_mode_info sensor_mode_data[SENSOR_NUM_MODES] = {
 	{SENSOR_MODE_QVGA_320_240, 320, 240, 2},
 	{SENSOR_MODE_VGA_640_480, 640, 480, 1},
 	{SENSOR_MODE_720P_1280_720, 1280, 720, 0},
+	{SENSOR_MODE_FULLHD_1920x1080, 1920, 1080, 0},
 };
 
 struct sensor_dev {
