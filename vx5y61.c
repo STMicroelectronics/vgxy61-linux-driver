@@ -133,13 +133,13 @@ struct sensor_dev {
 	struct i2c_client *i2c_client;
 	struct v4l2_subdev sd;
 	struct media_pad pad;
-	struct v4l2_fwnode_endpoint ep;
 	struct regulator_bulk_data supplies[SENSOR_NUM_SUPPLIES];
 	struct gpio_desc *reset_gpio;
 	struct clk *xclk;
 	u32 clk_freq;
 	int sensor_width;
 	int sensor_height;
+	u16 oif_ctrl;
 	/* lock to protect all members below */
 	struct mutex lock;
 	struct v4l2_ctrl_handler ctrl_handler;
@@ -863,6 +863,82 @@ static const struct v4l2_subdev_ops sensor_subdev_ops = {
 	.pad = &sensor_pad_ops,
 };
 
+static int sensor_tx_from_ep(struct sensor_dev *sensor,
+	struct fwnode_handle *endpoint)
+{
+	uint32_t log2phy[5] = {~0, ~0, ~0, ~0, ~0};
+	uint32_t phy2log[5] = {~0, ~0, ~0, ~0, ~0};
+	int polarities[5] = {0, 0, 0, 0, 0};
+	struct v4l2_fwnode_endpoint *ep;
+	int l_nb;
+	int p, l;
+	int i;
+
+	ep = v4l2_fwnode_endpoint_alloc_parse(endpoint);
+	if (IS_ERR(ep))
+		goto error_alloc;
+
+	if (ep->bus_type != V4L2_MBUS_CSI2) {
+		sensor_err(sensor, "invalid bus type, must be CSI2\n");
+		goto error_ep;
+	}
+
+	l_nb = ep->bus.mipi_csi2.num_data_lanes;
+	if (l_nb != 1 && l_nb != 2 && l_nb != 4) {
+		sensor_err(sensor, "invalid data lane number %d\n", l_nb);
+		goto error_ep;
+	}
+
+	/* build  log2phy, phy2log and polarities from ep info */
+	log2phy[0] = ep->bus.mipi_csi2.clock_lane;
+	phy2log[log2phy[0]] = 0;
+	for (l = 1; l < l_nb + 1; l++) {
+		log2phy[l] = ep->bus.mipi_csi2.data_lanes[l - 1];
+		phy2log[log2phy[l]] = l;
+	}
+	/* then fill remaining slots for every physical slot have something
+	 * valid for hardware stuff.
+	 */
+	for (p = 0; p < 5; p++) {
+		if (phy2log[p] != ~0)
+			continue;
+		phy2log[p] = l;
+		log2phy[l] = p;
+		l++;
+	}
+	for (l = 0; l < l_nb + 1; l++)
+		polarities[l] = ep->bus.mipi_csi2.lane_polarities[l];
+
+	if (log2phy[0] != 0) {
+		sensor_err(sensor, "clk lane must be map to physical lane 0\n");
+		goto error_ep;
+	}
+	sensor->oif_ctrl = (polarities[4] << 15) + ((phy2log[4] - 1) << 13) +
+			   (polarities[3] << 12) + ((phy2log[3] - 1) << 10) +
+			   (polarities[2] <<  9) + ((phy2log[2] - 1) <<  7) +
+			   (polarities[1] <<  6) + ((phy2log[1] - 1) <<  4) +
+			   (polarities[0] <<  3) +
+			   l_nb;
+
+	sensor_dbg(2, sensor, "tx use %d lanes", l_nb);
+	for (i = 0; i < 5; i++) {
+		sensor_dbg(3, sensor, "log2phy[%d] = %d", i, log2phy[i]);
+		sensor_dbg(3, sensor, "phy2log[%d] = %d", i, phy2log[i]);
+		sensor_dbg(3, sensor, "polarity[%d] = %d", i, polarities[i]);
+	}
+	sensor_dbg(2, sensor, "oif_ctrl = 0x%04x\n", sensor->oif_ctrl);
+
+	v4l2_fwnode_endpoint_free(ep);
+
+	return 0;
+
+error_ep:
+	v4l2_fwnode_endpoint_free(ep);
+error_alloc:
+
+	return -EINVAL;
+}
+
 static int sensor_configure(struct sensor_dev *sensor)
 {
 	int ret;
@@ -882,9 +958,7 @@ static int sensor_configure(struct sensor_dev *sensor)
 	ret = sensor_write_reg(sensor, DEVICE_FORMAT_CTRL, 8);
 	if (ret)
 		return ret;
-	/* FIXME : adapt according to ep */
-	ret = sensor_write_reg16(sensor, DEVICE_OIF_CTRL, (3 << 13) + (2 << 10) +
-		(1 << 7) + (0 << 4) + 2);
+	ret = sensor_write_reg16(sensor, DEVICE_OIF_CTRL, sensor->oif_ctrl);
 	if (ret)
 		return ret;
 	/* enable pwm compression */
@@ -992,7 +1066,7 @@ static int sensor_probe(struct i2c_client *client,
 		return -EINVAL;
 	}
 
-	ret = v4l2_fwnode_endpoint_parse(endpoint, &sensor->ep);
+	ret = sensor_tx_from_ep(sensor, endpoint);
 	fwnode_handle_put(endpoint);
 	if (ret) {
 		dev_err(dev, "Failed to parse endpoint %d\n", ret);
