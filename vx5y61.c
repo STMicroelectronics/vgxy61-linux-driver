@@ -80,7 +80,7 @@
 
 #define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
 
-static int debug = 3;
+static int debug;
 module_param(debug, int, 0644);
 MODULE_PARM_DESC(debug, "Debug level 0-4");
 
