@@ -164,8 +164,11 @@ static inline struct v4l2_subdev *ctrl_to_sd(struct v4l2_ctrl *ctrl)
 
 static int get_chunk_size(struct sensor_dev *sensor)
 {
-	int max_write_len = sensor->i2c_client->adapter->quirks->max_write_len -
-			    2;
+	int max_write_len = WRITE_MULTIPLE_CHUNK_MAX;
+
+	if (sensor->i2c_client->adapter->quirks &&
+		sensor->i2c_client->adapter->quirks->max_write_len)
+		max_write_len = sensor->i2c_client->adapter->quirks->max_write_len - 2;
 
 	max_write_len = min(max_write_len, WRITE_MULTIPLE_CHUNK_MAX);
 
