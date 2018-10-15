@@ -165,10 +165,10 @@ static inline struct v4l2_subdev *ctrl_to_sd(struct v4l2_ctrl *ctrl)
 static int get_chunk_size(struct sensor_dev *sensor)
 {
 	int max_write_len = WRITE_MULTIPLE_CHUNK_MAX;
+	struct i2c_adapter *adapter = sensor->i2c_client->adapter;
 
-	if (sensor->i2c_client->adapter->quirks &&
-		sensor->i2c_client->adapter->quirks->max_write_len)
-		max_write_len = sensor->i2c_client->adapter->quirks->max_write_len - 2;
+	if (adapter->quirks && adapter->quirks->max_write_len)
+		max_write_len = adapter->quirks->max_write_len - 2;
 
 	max_write_len = min(max_write_len, WRITE_MULTIPLE_CHUNK_MAX);
 
@@ -373,7 +373,8 @@ static int set_frame_rate(struct sensor_dev *sensor)
 	const int line_length = 2040;
 	u16 frame_length;
 
-	frame_length = pclk / (line_length * sensor->frame_interval.denominator);
+	frame_length = pclk /
+		       (line_length * sensor->frame_interval.denominator);
 
 	return sensor_write_reg16(sensor, DEVICE_FRAME_LENGTH, frame_length);
 }
@@ -444,7 +445,7 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_H,
-		center_x + width / 2 -1);
+		center_x + width / 2 - 1);
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_V,
@@ -584,8 +585,7 @@ static int sensor_enum_mbus_code(struct v4l2_subdev *sd,
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 
-	sensor_dbg(1, sensor, "sensor_enum_mbus_code probe index %d",
-		code->index);
+	sensor_dbg(1, sensor, "%s probe index %d", __func__, code->index);
 	if (code->index >= 1)
 		return -EINVAL;
 
@@ -601,7 +601,7 @@ static int sensor_get_fmt(struct v4l2_subdev *sd,
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 	struct v4l2_mbus_framefmt *fmt;
 
-	sensor_dbg(1, sensor, "sensor_get_fmt probe %d", format->pad);
+	sensor_dbg(1, sensor, "%s probe %d", __func__, format->pad);
 	if (format->pad != 0)
 		return -EINVAL;
 
@@ -997,9 +997,11 @@ static int sensor_patch(struct sensor_dev *sensor)
 	ret = sensor_read_reg16(sensor, DEVICE_FWPATCH_REVISION, &patch);
 	if (ret)
 		return ret;
-	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) + DEVICE_FWPATCH_REVISION_MINOR) {
+	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) +
+	    DEVICE_FWPATCH_REVISION_MINOR) {
 		sensor_err(sensor, "bad patch version expected %d.%d got %d.%d",
-			DEVICE_FWPATCH_REVISION_MAJOR, DEVICE_FWPATCH_REVISION_MINOR,
+			DEVICE_FWPATCH_REVISION_MAJOR,
+			DEVICE_FWPATCH_REVISION_MINOR,
 			patch >> 8, patch & 0xff);
 		return -ENODEV;
 	}
