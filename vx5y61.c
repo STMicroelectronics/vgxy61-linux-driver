@@ -42,13 +42,19 @@
 #include <linux/clkdev.h>
 #include <linux/delay.h>
 
-#define VX5Y61_VERSION					"0.1.0"
+#define VX5Y61_VERSION					"0.2.0"
 
 #define WRITE_MULTIPLE_CHUNK_MAX			16
 
 #define DEVICE_MODEL_ID_REG				0x0000
 #define V5661_MODEL_ID					0x5661
 #define V5761_MODEL_ID					0x5761
+#define V5661_WIDTH					1464
+#define V5661_HEIGHT					1104
+#define V5761_WIDTH					1944
+#define V5761_HEIGHT					1204
+#define V5661_DEFAULT_MODE				1
+#define V5761_DEFAULT_MODE				1
 #define DEVICE_FWPATCH_REVISION				0x0016
 #define DEVICE_SYSTEM_FSM				0x0020
 #define SENSOR_SW_STBY					0x03
@@ -78,8 +84,6 @@
 #define V4L2_CID_EXPO_LONG			(V4L2_CID_USER_BASE | 0x1001)
 #define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
 
-#define SENSOR_DEFAULT_MODE				SENSOR_MODE_VGA_640_480
-
 static int debug;
 module_param(debug, int, 0644);
 MODULE_PARM_DESC(debug, "Debug level 0-4");
@@ -103,18 +107,10 @@ static const char * const sensor_supply_name[] = {
 	"AVDDRT"
 };
 
-#define SENSOR_NUM_SUPPLIES ARRAY_SIZE(sensor_supply_name)
-
-enum sensor_mode_id {
-	SENSOR_MODE_QVGA_320_240,
-	SENSOR_MODE_VGA_640_480,
-	SENSOR_MODE_720P_1280_720,
-	SENSOR_MODE_FULLHD_1920x1080,
-	SENSOR_NUM_MODES,
-};
+#define SENSOR_NUM_SUPPLIES 		ARRAY_SIZE(sensor_supply_name)
+#define SENSOR_MODE_LAST		{0, 0, 0}
 
 struct sensor_mode_info {
-	enum sensor_mode_id id;
 	u32 width;
 	u32 height;
 	int bin_mode;
@@ -122,11 +118,20 @@ struct sensor_mode_info {
 
 const int sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2 };
 
-static const struct sensor_mode_info sensor_mode_data[SENSOR_NUM_MODES] = {
-	{SENSOR_MODE_QVGA_320_240, 320, 240, 2},
-	{SENSOR_MODE_VGA_640_480, 640, 480, 1},
-	{SENSOR_MODE_720P_1280_720, 1280, 720, 0},
-	{SENSOR_MODE_FULLHD_1920x1080, 1920, 1080, 0},
+static const struct sensor_mode_info v5661_mode_data[] = {
+	{1464, 1104, 0},
+	{1280, 720, 0},
+	{640, 480, 1},
+	{320, 240, 2},
+	SENSOR_MODE_LAST
+};
+static const struct sensor_mode_info v5761_mode_data[] = {
+	{1944, 1204, 0},
+	{1920, 1080, 0},
+	{1280, 720, 0},
+	{640, 480, 1},
+	{320, 240, 2},
+	SENSOR_MODE_LAST
 };
 
 struct sensor_dev {
@@ -145,6 +150,7 @@ struct sensor_dev {
 	struct v4l2_ctrl_handler ctrl_handler;
 	bool streaming;
 	struct v4l2_mbus_framefmt fmt;
+	const struct sensor_mode_info *sensor_modes;
 	const struct sensor_mode_info *current_mode;
 	struct v4l2_fract frame_interval;
 	bool hflip;
@@ -406,17 +412,15 @@ static int sensor_try_fmt_internal(struct v4l2_subdev *sd,
 				   struct v4l2_mbus_framefmt *fmt,
 				   const struct sensor_mode_info **new_mode)
 {
-	const struct sensor_mode_info *mode = NULL;
-	int i;
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+	const struct sensor_mode_info *mode = sensor->sensor_modes;
 
-	for (i = SENSOR_NUM_MODES - 1; i >= 0; i--) {
-		mode = &sensor_mode_data[i];
-
+	do {
 		if (mode->width <= fmt->width && mode->height <= fmt->height)
 			break;
-	}
-	if (i < 0)
-		mode = &sensor_mode_data[0];
+	} while((++mode)->width);
+	if (!mode->width)
+		mode--;
 
 	*new_mode = mode;
 	fmt->width = mode->width;
@@ -662,21 +666,33 @@ out:
 	return ret;
 }
 
+static int sensor_cal_nb_modes(const struct sensor_mode_info *modes)
+{
+	const struct sensor_mode_info *curr = modes;
+	int nb_modes = 0;
+
+	while((curr++)->width)
+		nb_modes++;
+
+	return nb_modes;
+}
+
 static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 				  struct v4l2_subdev_pad_config *cfg,
 				  struct v4l2_subdev_frame_size_enum *fse)
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
+	int nb_modes = sensor_cal_nb_modes(sensor->sensor_modes);
 
 	sensor_dbg(1, sensor, "%s for index %d", __func__, fse->index);
 	if (fse->pad != 0)
 		return -EINVAL;
-	if (fse->index >= SENSOR_NUM_MODES)
+	if (fse->index >= nb_modes)
 		return -EINVAL;
 
-	fse->min_width = sensor_mode_data[fse->index].width;
+	fse->min_width = sensor->sensor_modes[fse->index].width;
 	fse->max_width = fse->min_width;
-	fse->min_height = sensor_mode_data[fse->index].height;
+	fse->min_height = sensor->sensor_modes[fse->index].height;
 	fse->max_height = fse->min_height;
 
 	return 0;
@@ -686,19 +702,18 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 	struct v4l2_subdev_pad_config *cfg,
 	struct v4l2_subdev_frame_interval_enum *fie)
 {
-	int i;
+	struct sensor_dev *sensor = to_sensor_dev(sd);
+	const struct sensor_mode_info *mode = sensor->sensor_modes;
 
 	if (fie->pad != 0)
 		return -EINVAL;
 	if (fie->index >= ARRAY_SIZE(sensor_frame_rates))
 		return -EINVAL;
-	for (i = SENSOR_NUM_MODES - 1; i >= 0; i--) {
-		const struct sensor_mode_info *mode = &sensor_mode_data[i];
-
+	do {
 		if (mode->width == fie->width && mode->height == fie->height)
 			break;
-	}
-	if (i < 0)
+	} while((++mode)->width);
+	if (!mode->width)
 		return -EINVAL;
 
 	fie->interval.numerator = 1;
@@ -1025,8 +1040,19 @@ static int sensor_detect(struct sensor_dev *sensor)
 		return -ENODEV;
 	}
 	sensor_dbg(3, sensor, "detected sensor id = 0x%04x", id);
-	sensor->sensor_width = id == V5761_MODEL_ID ? 1944 : 1464;
-	sensor->sensor_height = id == V5761_MODEL_ID ? 1204 : 1104;
+
+	if (id == V5761_MODEL_ID) {
+		sensor->sensor_width = V5761_WIDTH;
+		sensor->sensor_height = V5761_HEIGHT;
+		sensor->sensor_modes = v5761_mode_data;
+		sensor->current_mode = &v5761_mode_data[V5761_DEFAULT_MODE];
+	} else if (id == V5661_MODEL_ID) {
+		sensor->sensor_width = V5661_WIDTH;
+		sensor->sensor_height = V5661_HEIGHT;
+		sensor->sensor_modes = v5661_mode_data;
+		sensor->current_mode = &v5661_mode_data[V5661_DEFAULT_MODE];
+	} else
+		BUG();
 
 	ret = wait_sensor_state(sensor, SENSOR_SW_STBY);
 	if (ret)
@@ -1056,9 +1082,6 @@ static int sensor_probe(struct i2c_client *client,
 	sensor->i2c_client = client;
 	sensor->streaming = false;
 	sensor->fmt.code = MEDIA_BUS_FMT_SGBRG8_1X8;
-	sensor->fmt.width = sensor_mode_data[SENSOR_DEFAULT_MODE].width;
-	sensor->fmt.height = sensor_mode_data[SENSOR_DEFAULT_MODE].height;
-	sensor->current_mode = &sensor_mode_data[SENSOR_DEFAULT_MODE];
 	sensor->fmt.field = V4L2_FIELD_NONE;
 	sensor->fmt.colorspace = V4L2_COLORSPACE_SRGB;
 	sensor->frame_interval.numerator = 1;
@@ -1135,6 +1158,8 @@ static int sensor_probe(struct i2c_client *client,
 		sensor_err(sensor, "sensor detect failed %d", ret);
 		goto disable_clock;
 	}
+	sensor->fmt.width = sensor->current_mode->width;
+	sensor->fmt.height = sensor->current_mode->height;
 
 	ret = sensor_patch(sensor);
 	if (ret) {
