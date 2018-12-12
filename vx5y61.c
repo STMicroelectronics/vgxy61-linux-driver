@@ -146,6 +146,9 @@ struct sensor_dev {
 	int sensor_width;
 	int sensor_height;
 	u16 oif_ctrl;
+	int nb_of_lane;
+	int data_rate_in_mbps;
+	int pclk;
 	/* lock to protect all members below */
 	struct mutex lock;
 	struct v4l2_ctrl_handler ctrl_handler;
@@ -376,7 +379,6 @@ static int sensor_poll_reg(struct sensor_dev *sensor, u16 reg, u8 poll_val)
 
 static int set_frame_rate(struct sensor_dev *sensor)
 {
-	const int pclk = 160800000;
 	u16 line_length;
 	u16 frame_length;
 	int ret;
@@ -385,7 +387,7 @@ static int set_frame_rate(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 
-	frame_length = pclk /
+	frame_length = sensor->pclk /
 		       (line_length * sensor->frame_interval.denominator);
 
 	return sensor_write_reg16(sensor, DEVICE_FRAME_LENGTH, frame_length);
@@ -730,7 +732,7 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 
 static s32 get_pixel_rate(struct sensor_dev *sensor)
 {
-	return (804000000 * 2/*nb_of_lane*/) / 8/*bpp*/;
+	return (sensor->data_rate_in_mbps * sensor->nb_of_lane) / 8/*bpp*/;
 }
 
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
@@ -943,6 +945,7 @@ static int sensor_tx_from_ep(struct sensor_dev *sensor,
 			   (polarities[1] <<  6) + ((phy2log[1] - 1) <<  4) +
 			   (polarities[0] <<  3) +
 			   l_nb;
+	sensor->nb_of_lane = l_nb;
 
 	sensor_dbg(2, sensor, "tx use %d lanes", l_nb);
 	for (i = 0; i < 5; i++) {
@@ -965,17 +968,19 @@ error_alloc:
 
 static int sensor_configure(struct sensor_dev *sensor)
 {
+	const int pll_prediv = 2;
+	const int pll_mult = 134;
 	int ret;
 
 	/* we output compressed RAW8 */
 	/* configure clocks */
-	ret = sensor_write_reg32(sensor, DEVICE_EXT_CLOCK, 12000000);
+	ret = sensor_write_reg32(sensor, DEVICE_EXT_CLOCK, sensor->clk_freq);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, 2);
+	ret = sensor_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, pll_prediv);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, 134);
+	ret = sensor_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, pll_mult);
 	if (ret)
 		return ret;
 	/* configure interface */
@@ -993,6 +998,9 @@ static int sensor_configure(struct sensor_dev *sensor)
 	ret = sensor_write_reg(sensor, DEVICE_HDR_CTRL, 1);
 	if (ret)
 		return ret;
+
+	sensor->data_rate_in_mbps = (pll_mult * sensor->clk_freq) / pll_prediv;
+	sensor->pclk = (sensor->data_rate_in_mbps * 2) / 10;
 
 	return 0;
 }
