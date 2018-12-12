@@ -66,6 +66,7 @@
 #define DEVICE_EXT_CLOCK				0x0220
 #define DEVICE_CLK_PLL_PREDIV				0x0224
 #define DEVICE_CLK_SYS_PLL_MULT				0x0225
+#define DEVICE_LINE_LENGTH				0x0300
 #define DEVICE_ORIENTATION				0x0302
 #define DEVICE_FORMAT_CTRL				0x0305
 #define DEVICE_OIF_CTRL					0x0306
@@ -376,8 +377,13 @@ static int sensor_poll_reg(struct sensor_dev *sensor, u16 reg, u8 poll_val)
 static int set_frame_rate(struct sensor_dev *sensor)
 {
 	const int pclk = 160800000;
-	const int line_length = 2040;
+	u16 line_length;
 	u16 frame_length;
+	int ret;
+
+	ret = sensor_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
+	if (ret)
+		return ret;
 
 	frame_length = pclk /
 		       (line_length * sensor->frame_interval.denominator);
