@@ -33,7 +33,9 @@ Example:
                 reset-gpios = <&mfxgpio 18 GPIO_ACTIVE_LOW>;
                 port {
                         camera2: endpoint {
-                                remote-endpoint = <&dcmi_0>;
+                                clock-lanes = <0>;
+                                data-lanes = <1 2>;
+                                remote-endpoint = <&&csiphy0_ep>;
                         };
                 };
         };
