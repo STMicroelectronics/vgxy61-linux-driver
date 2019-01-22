@@ -788,7 +788,7 @@ static int sensor_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 
 	switch (ctrl->id) {
 	case V4L2_CID_PIXEL_RATE:
-		ctrl->cur.val = get_pixel_rate(sensor);
+		ret = __v4l2_ctrl_s_ctrl_int64(ctrl, get_pixel_rate(sensor));
 		break;
 	default:
 		ret = -EINVAL;
