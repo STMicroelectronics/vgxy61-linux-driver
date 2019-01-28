@@ -207,6 +207,27 @@ static u8 get_data_type_by_code(__u32 code)
 	BUG();
 }
 
+static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
+					  unsigned int *mult)
+{
+	const unsigned int predivs[] = {1, 2, 4};
+	int i;
+
+	/* freq range is [6Mhz-27Mhz]. already checked */
+	/* output of divider should be in [6Mhz-12Mhz[ */
+	for (i = 0; i < ARRAY_SIZE(predivs); i++) {
+		*prediv = predivs[i];
+		if (freq / *prediv < 12000000)
+			break;
+	}
+	BUG_ON(i == ARRAY_SIZE(predivs));
+
+	/* target freq in 804Mhz. Don't change this has it will impact image
+	 * quality.
+	 */
+	*mult = (804000000U * (*prediv) + freq / 2) / freq;
+}
+
 static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
 {
 	return container_of(sd, struct sensor_dev, sd);
@@ -1024,19 +1045,20 @@ error_alloc:
 
 static int sensor_configure(struct sensor_dev *sensor)
 {
-	const int pll_prediv = 2;
-	const int pll_mult = 134;
+	unsigned int prediv;
+	unsigned int mult;
 	int ret;
 
+	compute_pll_parameters_by_freq(sensor->clk_freq, &prediv, &mult);
 	/* we output compressed RAW8 */
 	/* configure clocks */
 	ret = sensor_write_reg32(sensor, DEVICE_EXT_CLOCK, sensor->clk_freq);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, pll_prediv);
+	ret = sensor_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, prediv);
 	if (ret)
 		return ret;
-	ret = sensor_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, pll_mult);
+	ret = sensor_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, mult);
 	if (ret)
 		return ret;
 	/* configure interface */
@@ -1052,8 +1074,11 @@ static int sensor_configure(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 
-	sensor->data_rate_in_mbps = (pll_mult * sensor->clk_freq) / pll_prediv;
+	sensor->data_rate_in_mbps = (mult * sensor->clk_freq) / prediv;
 	sensor->pclk = (sensor->data_rate_in_mbps * 2) / 10;
+	sensor_dbg(2, sensor, "clock prediv = %d", prediv);
+	sensor_dbg(2, sensor, "clock mult = %d", mult);
+	sensor_info(sensor, "data rate = %d mbps", sensor->data_rate_in_mbps);
 
 	return 0;
 }
@@ -1174,8 +1199,8 @@ static int sensor_probe(struct i2c_client *client,
 		return PTR_ERR(sensor->xclk);
 	}
 	sensor->clk_freq = clk_get_rate(sensor->xclk);
-	if (sensor->clk_freq != 12000000) {
-		dev_err(dev, "Only 12Mhz clock supported. provide %d Hz\n",
+	if (sensor->clk_freq < 6000000 || sensor->clk_freq > 27000000) {
+		dev_err(dev, "Only 6Mhz-27Mhz clock range supported. provide %d Hz\n",
 			sensor->clk_freq);
 		return -EINVAL;
 	}

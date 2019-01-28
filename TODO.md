@@ -1,7 +1,6 @@
 Todo list of think to be done in driver
 
 * Add 75 fps for v5661
-* Clock allow hw frequency compatible clocks
 * Controls
    * V4L2\_CID\_EXPOSURE : unit is in ms
    * V4L2\_CID\_GAIN : fix point 8.8 gain
