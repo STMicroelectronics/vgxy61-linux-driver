@@ -85,6 +85,7 @@
 
 #define V4L2_CID_EXPO_LONG			(V4L2_CID_USER_BASE | 0x1001)
 #define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
+#define V4L2_CID_PWL				(V4L2_CID_USER_BASE | 0x1003)
 
 static int debug;
 module_param(debug, int, 0644);
@@ -850,6 +851,10 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
 			ctrl->val);
 		break;
+	case V4L2_CID_PWL:
+		ret = sensor_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
+			ctrl->val);
+		break;
 	default:
 		ret = -EINVAL;
 		break;
@@ -905,6 +910,18 @@ static const struct v4l2_ctrl_config sensor_expo_short_ctrl = {
 	.flags		= 0,
 };
 
+static const struct v4l2_ctrl_config sensor_pwl_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_PWL,
+	.name		= "short exposure in line number",
+	.type		= V4L2_CTRL_TYPE_BOOLEAN,
+	.min		= 0,
+	.max		= 1,
+	.step		= 1,
+	.def		= 1,
+	.flags		= 0,
+};
+
 static int sensor_init_controls(struct sensor_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &sensor_ctrl_ops;
@@ -926,6 +943,8 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	/* add flipping */
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1, 0);
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
+	/* add V4L2_CID_PWL */
+	v4l2_ctrl_new_custom(hdl, &sensor_pwl_ctrl, NULL);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 		get_pixel_rate(sensor));

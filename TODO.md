@@ -11,7 +11,6 @@ Todo list of think to be done in driver
 
      => remove V4L2\_CID\_EXPO\_LONG and V4L2\_CID\_EXPO\_SHORT ?
 
-   * new control to enable/disable pwl encoding
    * new control for hdr mode (merge, lnearize, long only, subtraction)
    * new control for pattern generator
    * new control(s) to handle gpio / strobe / edge placement
