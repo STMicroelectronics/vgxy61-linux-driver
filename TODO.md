@@ -1,8 +1,5 @@
 Todo list of think to be done in driver
 
-* Add RAW10 mode
-* Add RAW12 mode
-* Add RAW14 mode (can't be use on d410c)
 * Add 75 fps for v5661
 * Add 1464x1104 for v5761
 * Clock allow hw frequency compatible clocks

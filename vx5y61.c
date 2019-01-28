@@ -70,6 +70,7 @@
 #define DEVICE_ORIENTATION				0x0302
 #define DEVICE_FORMAT_CTRL				0x0305
 #define DEVICE_OIF_CTRL					0x0306
+#define DEVICE_OIF_ROI0_CTRL				0x030a
 #define DEVICE_ROI0_START_H				0x0400
 #define DEVICE_ROI0_START_V				0x0402
 #define DEVICE_ROI0_END_H				0x0404
@@ -117,6 +118,14 @@ struct sensor_mode_info {
 	int bin_mode;
 };
 
+static const u32 sensor_supported_codes[] = {
+	MEDIA_BUS_FMT_SGBRG8_1X8,
+	MEDIA_BUS_FMT_SGBRG10_1X10,
+	MEDIA_BUS_FMT_SGBRG12_1X12,
+	MEDIA_BUS_FMT_SGBRG14_1X14,
+	MEDIA_BUS_FMT_SGBRG16_1X16
+};
+
 const int sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2 };
 
 static const struct sensor_mode_info v5661_mode_data[] = {
@@ -160,6 +169,42 @@ struct sensor_dev {
 	bool hflip;
 	bool vflip;
 };
+
+static u8 get_bpp_by_code(__u32 code)
+{
+	switch (code) {
+	case MEDIA_BUS_FMT_SGBRG8_1X8:
+		return 8;
+	case MEDIA_BUS_FMT_SGBRG10_1X10:
+		return 10;
+	case MEDIA_BUS_FMT_SGBRG12_1X12:
+		return 12;
+	case MEDIA_BUS_FMT_SGBRG14_1X14:
+		return 14;
+	case MEDIA_BUS_FMT_SGBRG16_1X16:
+		return 16;
+	}
+
+	BUG();
+}
+
+static u8 get_data_type_by_code(__u32 code)
+{
+	switch (code) {
+	case MEDIA_BUS_FMT_SGBRG8_1X8:
+		return 0x2a;
+	case MEDIA_BUS_FMT_SGBRG10_1X10:
+		return 0x2b;
+	case MEDIA_BUS_FMT_SGBRG12_1X12:
+		return 0x2c;
+	case MEDIA_BUS_FMT_SGBRG14_1X14:
+		return 0x2d;
+	case MEDIA_BUS_FMT_SGBRG16_1X16:
+		return 0x2e;
+	}
+
+	BUG();
+}
 
 static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
 {
@@ -447,6 +492,16 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 	int height = sensor->current_mode->height * scale;
 	int ret;
 
+	/* configure output mode */
+	ret = sensor_write_reg(sensor, DEVICE_FORMAT_CTRL,
+			       get_bpp_by_code(sensor->fmt.code));
+	if (ret)
+		return ret;
+	ret = sensor_write_reg(sensor, DEVICE_OIF_ROI0_CTRL,
+			       get_data_type_by_code(sensor->fmt.code));
+	if (ret)
+		return ret;
+
 	/* configure size and bin mode */
 	ret = sensor_write_reg(sensor, DEVICE_READOUT_CTRL,
 		sensor->current_mode->bin_mode);
@@ -598,10 +653,10 @@ static int sensor_enum_mbus_code(struct v4l2_subdev *sd,
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 
 	sensor_dbg(1, sensor, "%s probe index %d", __func__, code->index);
-	if (code->index >= 1)
+	if (code->index >= ARRAY_SIZE(sensor_supported_codes))
 		return -EINVAL;
 
-	code->code = MEDIA_BUS_FMT_SGBRG8_1X8;
+	code->code = sensor_supported_codes[code->index];
 
 	return 0;
 }
@@ -984,9 +1039,6 @@ static int sensor_configure(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 	/* configure interface */
-	ret = sensor_write_reg(sensor, DEVICE_FORMAT_CTRL, 8);
-	if (ret)
-		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_OIF_CTRL, sensor->oif_ctrl);
 	if (ret)
 		return ret;
