@@ -809,7 +809,8 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 
 static s32 get_pixel_rate(struct sensor_dev *sensor)
 {
-	return (sensor->data_rate_in_mbps * sensor->nb_of_lane) / 8/*bpp*/;
+	return (sensor->data_rate_in_mbps * sensor->nb_of_lane) /
+		get_bpp_by_code(sensor->fmt.code);
 }
 
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
