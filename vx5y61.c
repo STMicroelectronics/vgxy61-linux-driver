@@ -138,6 +138,7 @@ static const struct sensor_mode_info v5661_mode_data[] = {
 static const struct sensor_mode_info v5761_mode_data[] = {
 	{1944, 1204, 0},
 	{1920, 1080, 0},
+	{1464, 1104, 0},
 	{1280, 720, 0},
 	{640, 480, 1},
 	{320, 240, 2},

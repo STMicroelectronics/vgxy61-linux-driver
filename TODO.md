@@ -1,7 +1,6 @@
 Todo list of think to be done in driver
 
 * Add 75 fps for v5661
-* Add 1464x1104 for v5761
 * Clock allow hw frequency compatible clocks
 * Controls
    * V4L2\_CID\_EXPOSURE : unit is in ms
