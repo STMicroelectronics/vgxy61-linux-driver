@@ -3,10 +3,6 @@ Todo list of think to be done in driver
 * Add 75 fps for v5661
 * Controls
    * V4L2\_CID\_EXPOSURE : unit is in ms
-   * V4L2\_CID\_GAIN : fix point 8.8 gain
-      * 1.0x => 0x0001000
-      * 1.5x => 0x0001800
-      * ...
    * new control for long/short ratio
 
      => remove V4L2\_CID\_EXPO\_LONG and V4L2\_CID\_EXPO\_SHORT ?

@@ -1,33 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
 /*
-* Copyright (c) 2018, STMicroelectronics - All Rights Reserved
-*
-* License terms: BSD 3-clause "New" or "Revised" License.
-*
-* Redistribution and use in source and binary forms, with or without
-* modification, are permitted provided that the following conditions are met:
-*
-* 1. Redistributions of source code must retain the above copyright notice, this
-* list of conditions and the following disclaimer.
-*
-* 2. Redistributions in binary form must reproduce the above copyright notice,
-* this list of conditions and the following disclaimer in the documentation
-* and/or other materials provided with the distribution.
-*
-* 3. Neither the name of the copyright holder nor the names of its contributors
-* may be used to endorse or promote products derived from this software
-* without specific prior written permission.
-*
-* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-* AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-* IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-* DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-* FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-* DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-* SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-* CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-* OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-* OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-*/
+ * Driver for vx5y61 sesnor families
+ *
+ * Copyright (C) STMicroelectronics SA 2019
+ * Authors: Mickael Guene <mickael.guene@st.com>
+ *          for STMicroelectronics.
+ *
+ *
+ */
 #include <linux/module.h>
 #include <linux/i2c.h>
 #include <media/v4l2-async.h>
@@ -79,6 +59,8 @@
 #define DEVICE_COARSE_EXPOSURE_LONG			0x0500
 #define DEVICE_COARSE_EXPOSURE_SHORT			0x0504
 #define DEVICE_ANALOG_GAIN				0x0508
+#define DEVICE_DIGITAL_GAIN_LONG			0x050a
+#define DEVICE_DIGITAL_GAIN_SHORT			0x0512
 #define DEVICE_FRAME_LENGTH				0x051a
 #define DEVICE_READOUT_CTRL				0x0530
 #define DEVICE_HDR_CTRL					0x0532
@@ -110,8 +92,22 @@ static const char * const sensor_supply_name[] = {
 	"AVDDRT"
 };
 
-#define SENSOR_NUM_SUPPLIES 		ARRAY_SIZE(sensor_supply_name)
+#define SENSOR_NUM_SUPPLIES		ARRAY_SIZE(sensor_supply_name)
 #define SENSOR_MODE_LAST		{0, 0, 0}
+
+/* macro to convert float to 8.8 fixed point */
+#define F2FP(f)				((u32)((f) * 256))
+/* array of possibles analog gains in 8.8 fixed point */
+static const u16 analog_gains[29] = {
+	F2FP(1.00), F2FP(1.03), F2FP(1.07), F2FP(1.10),
+	F2FP(1.14), F2FP(1.19), F2FP(1.23), F2FP(1.28),
+	F2FP(1.33), F2FP(1.39), F2FP(1.45), F2FP(1.52),
+	F2FP(1.60), F2FP(1.68), F2FP(1.78), F2FP(1.88),
+	F2FP(2.00), F2FP(2.13), F2FP(2.29), F2FP(2.46),
+	F2FP(2.67), F2FP(2.91), F2FP(3.20), F2FP(3.56),
+	F2FP(4.00), F2FP(4.57), F2FP(5.33), F2FP(6.40),
+	F2FP(8.00)
+};
 
 struct sensor_mode_info {
 	u32 width;
@@ -136,6 +132,7 @@ static const struct sensor_mode_info v5661_mode_data[] = {
 	{320, 240, 2},
 	SENSOR_MODE_LAST
 };
+
 static const struct sensor_mode_info v5761_mode_data[] = {
 	{1944, 1204, 0},
 	{1920, 1080, 0},
@@ -209,7 +206,7 @@ static u8 get_data_type_by_code(__u32 code)
 }
 
 static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
-					  unsigned int *mult)
+					   unsigned int *mult)
 {
 	const unsigned int predivs[] = {1, 2, 4};
 	int i;
@@ -290,7 +287,7 @@ static int sensor_read_reg16(struct sensor_dev *sensor, u16 reg, u16 *val)
 	ret = sensor_read_reg(sensor, reg, &lo);
 	if (ret)
 		return ret;
-	ret = sensor_read_reg(sensor, reg+1, &hi);
+	ret = sensor_read_reg(sensor, reg + 1, &hi);
 	if (ret)
 		return ret;
 	*val = ((u16)hi << 8) | (u16)lo;
@@ -346,7 +343,7 @@ static int sensor_write_reg32(struct sensor_dev *sensor, u16 reg, u32 val)
 }
 
 static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
-	const u8 *data, int len)
+				 const u8 *data, int len)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	struct i2c_msg msg;
@@ -359,7 +356,7 @@ static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
 	buf[0] = reg >> 8;
 	buf[1] = reg & 0xff;
 	for (i = 0; i < len; i++)
-		buf[i+2] = data[i];
+		buf[i + 2] = data[i];
 
 	msg.addr = client->addr;
 	msg.flags = client->flags;
@@ -376,7 +373,7 @@ static int sensor_write_multiple(struct sensor_dev *sensor, u16 reg,
 }
 
 static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb,
-	const u8 *array)
+			      const u8 *array)
 {
 	const int chunk_size = get_chunk_size(sensor);
 	int ret;
@@ -386,7 +383,7 @@ static int sensor_write_array(struct sensor_dev *sensor, u16 reg, int nb,
 		sz = min(nb, chunk_size);
 		ret = sensor_write_multiple(sensor, reg, array, sz);
 		sensor_dbg(4, sensor, "%s: reg: %x (%d bytes) => %d", __func__,
-			reg, sz, ret);
+			   reg, sz, ret);
 		if (ret < 0)
 			return ret;
 		nb -= sz;
@@ -410,7 +407,7 @@ static int wait_sensor_state(struct sensor_dev *sensor, int state)
 		if (ret)
 			break;
 		sensor_dbg(3, sensor, "%s: got %d / waiting %d => ret = %d",
-			__func__, st, state, ret);
+			   __func__, st, state, ret);
 		if (st == state)
 			break;
 		msleep(loop_delay_ms);
@@ -434,7 +431,7 @@ static int sensor_poll_reg(struct sensor_dev *sensor, u16 reg, u8 poll_val)
 		if (ret)
 			return ret;
 		sensor_dbg(3, sensor, "%s: got %d / waiting %d => ret = %d",
-			__func__, val, poll_val, ret);
+			   __func__, val, poll_val, ret);
 		if (val == poll_val)
 			break;
 		msleep(loop_delay_ms);
@@ -494,7 +491,7 @@ static int sensor_try_fmt_internal(struct v4l2_subdev *sd,
 	do {
 		if (mode->width <= fmt->width && mode->height <= fmt->height)
 			break;
-	} while((++mode)->width);
+	} while ((++mode)->width);
 	if (!mode->width)
 		mode--;
 
@@ -527,23 +524,23 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 
 	/* configure size and bin mode */
 	ret = sensor_write_reg(sensor, DEVICE_READOUT_CTRL,
-		sensor->current_mode->bin_mode);
+			       sensor->current_mode->bin_mode);
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_H,
-		center_x - width / 2);
+				 center_x - width / 2);
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_H,
-		center_x + width / 2 - 1);
+				 center_x + width / 2 - 1);
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_START_V,
-		center_y - height / 2);
+				 center_y - height / 2);
 	if (ret)
 		return ret;
 	ret = sensor_write_reg16(sensor, DEVICE_ROI0_END_V,
-		center_y + height / 2 - 1);
+				 center_y + height / 2 - 1);
 	if (ret)
 		return ret;
 
@@ -594,7 +591,7 @@ static int sensor_s_stream(struct v4l2_subdev *sd, int enable)
 
 	mutex_lock(&sensor->lock);
 	sensor_dbg(1, sensor, "%s : requested %d / current = %d", __func__,
-		enable, sensor->streaming);
+		   enable, sensor->streaming);
 	if (sensor->streaming == enable)
 		goto out;
 
@@ -605,7 +602,7 @@ static int sensor_s_stream(struct v4l2_subdev *sd, int enable)
 
 out:
 	sensor_dbg(1, sensor, "%s current now = %d / %d", __func__,
-		sensor->streaming, ret);
+		   sensor->streaming, ret);
 	mutex_unlock(&sensor->lock);
 
 	return ret;
@@ -646,10 +643,10 @@ static int sensor_s_frame_interval(struct v4l2_subdev *sd,
 	}
 
 	sensor_dbg(1, sensor, "%s request %d/%d\n", __func__,
-		fi->interval.numerator, fi->interval.denominator);
+		   fi->interval.numerator, fi->interval.denominator);
 	/* find nearest period */
 	req_int = div64_u64((u64)(fi->interval.numerator * 10000),
-		fi->interval.denominator);
+			    fi->interval.denominator);
 	for (i = 0; i < ARRAY_SIZE(sensor_frame_rates); i++) {
 		test_int = div64_u64((u64)10000, sensor_frame_rates[i]);
 		err = abs(test_int - req_int);
@@ -661,7 +658,7 @@ static int sensor_s_frame_interval(struct v4l2_subdev *sd,
 	}
 	sensor->frame_interval = fi->interval;
 	sensor_dbg(1, sensor, "%s set     %d/%d\n", __func__,
-		fi->interval.numerator, fi->interval.denominator);
+		   fi->interval.numerator, fi->interval.denominator);
 
 	ret = 0;
 out:
@@ -670,8 +667,8 @@ out:
 }
 
 static int sensor_enum_mbus_code(struct v4l2_subdev *sd,
-				struct v4l2_subdev_pad_config *cfg,
-				struct v4l2_subdev_mbus_code_enum *code)
+				 struct v4l2_subdev_pad_config *cfg,
+				 struct v4l2_subdev_mbus_code_enum *code)
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 
@@ -722,7 +719,7 @@ static int sensor_set_fmt(struct v4l2_subdev *sd,
 		return -EINVAL;
 
 	sensor_dbg(1, sensor, "%s %dx%d", __func__, format->format.width,
-		format->format.height);
+		   format->format.height);
 
 	mutex_lock(&sensor->lock);
 
@@ -757,7 +754,7 @@ static int sensor_cal_nb_modes(const struct sensor_mode_info *modes)
 	const struct sensor_mode_info *curr = modes;
 	int nb_modes = 0;
 
-	while((curr++)->width)
+	while ((curr++)->width)
 		nb_modes++;
 
 	return nb_modes;
@@ -785,8 +782,9 @@ static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 }
 
 static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
-	struct v4l2_subdev_pad_config *cfg,
-	struct v4l2_subdev_frame_interval_enum *fie)
+				      struct v4l2_subdev_pad_config *cfg,
+				      struct v4l2_subdev_frame_interval_enum
+				      *fie)
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 	const struct sensor_mode_info *mode = sensor->sensor_modes;
@@ -798,7 +796,7 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 	do {
 		if (mode->width == fie->width && mode->height == fie->height)
 			break;
-	} while((++mode)->width);
+	} while ((++mode)->width);
 	if (!mode->width)
 		return -EINVAL;
 
@@ -814,6 +812,40 @@ static s32 get_pixel_rate(struct sensor_dev *sensor)
 		get_bpp_by_code(sensor->fmt.code);
 }
 
+static int sensor_update_gains(struct sensor_dev *sensor, u32 target)
+{
+	unsigned int idx;
+	u16 digital_gain;
+	int ret;
+
+	/* find smallest analog gains which is above or equal to target gain */
+	for (idx = 0; idx < ARRAY_SIZE(analog_gains); idx++) {
+		if (analog_gains[idx] >= target)
+			break;
+	}
+	if (idx == ARRAY_SIZE(analog_gains))
+		idx--;
+
+	/* adjust gigital gain to match target gain */
+	digital_gain = (target * 256 + analog_gains[idx] / 2) /
+		       analog_gains[idx];
+
+	/* applied gains */
+	ret = sensor_write_reg(sensor, DEVICE_ANALOG_GAIN, idx);
+	ret |= sensor_write_reg16(sensor, DEVICE_DIGITAL_GAIN_LONG,
+				  digital_gain);
+	ret |= sensor_write_reg16(sensor, DEVICE_DIGITAL_GAIN_SHORT,
+				  digital_gain);
+
+	sensor_dbg(2, sensor, "Target gain  is 0x%04x", target);
+	sensor_dbg(2, sensor, "      analog is 0x%04x", analog_gains[idx]);
+	sensor_dbg(2, sensor, "     digital is 0x%04x", digital_gain);
+	sensor_dbg(2, sensor, "Applied gain is 0x%04x",
+		   (analog_gains[idx] * digital_gain) / 256);
+
+	return 0;
+}
+
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -823,16 +855,16 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 	switch (ctrl->id) {
 	case V4L2_CID_EXPOSURE:
 		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
-			ctrl->val);
+					 ctrl->val);
 		ret |= sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
-			ctrl->val * 10);
+					  ctrl->val * 10);
 		break;
 	case V4L2_CID_GAIN:
-		ret = sensor_write_reg(sensor, DEVICE_ANALOG_GAIN, ctrl->val);
+		ret = sensor_update_gains(sensor, ctrl->val);
 		break;
 	case V4L2_CID_EXPO_LONG:
 		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
-			ctrl->val);
+					 ctrl->val);
 		break;
 	case V4L2_CID_VFLIP:
 	case V4L2_CID_HFLIP:
@@ -845,15 +877,15 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		if (ctrl->id == V4L2_CID_HFLIP)
 			sensor->hflip = ctrl->val;
 		ret = sensor_write_reg(sensor, DEVICE_ORIENTATION,
-			sensor->hflip | (sensor->vflip << 1));
+				       sensor->hflip | (sensor->vflip << 1));
 		break;
 	case V4L2_CID_EXPO_SHORT:
 		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
-			ctrl->val);
+					 ctrl->val);
 		break;
 	case V4L2_CID_PWL:
 		ret = sensor_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
-			ctrl->val);
+				       ctrl->val);
 		break;
 	default:
 		ret = -EINVAL;
@@ -934,8 +966,8 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	hdl->lock = &sensor->lock;
 	/* V4L2_CID_EXPOSURE */
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE, 1, 40, 1, 20);
-	/* V4L2_CID_GAIN */
-	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_GAIN, 0, 29, 1, 0);
+	/* V4L2_CID_GAIN. This is 8.8 fixed point value */
+	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_GAIN, 0, 0x3fff, 1, 0x100);
 	/* add V4L2_CID_EXPO_LONG */
 	v4l2_ctrl_new_custom(hdl, &sensor_expo_long_ctrl, NULL);
 	/* add V4L2_CID_EXPO_SHORT */
@@ -947,7 +979,7 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	v4l2_ctrl_new_custom(hdl, &sensor_pwl_ctrl, NULL);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
-		get_pixel_rate(sensor));
+				 get_pixel_rate(sensor));
 	ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE | V4L2_CTRL_FLAG_READ_ONLY;
 
 	if (hdl->error) {
@@ -987,10 +1019,10 @@ static const struct v4l2_subdev_ops sensor_subdev_ops = {
 };
 
 static int sensor_tx_from_ep(struct sensor_dev *sensor,
-	struct fwnode_handle *endpoint)
+			     struct fwnode_handle *endpoint)
 {
-	uint32_t log2phy[5] = {~0, ~0, ~0, ~0, ~0};
-	uint32_t phy2log[5] = {~0, ~0, ~0, ~0, ~0};
+	u32 log2phy[5] = {~0, ~0, ~0, ~0, ~0};
+	u32 phy2log[5] = {~0, ~0, ~0, ~0, ~0};
 	int polarities[5] = {0, 0, 0, 0, 0};
 	struct v4l2_fwnode_endpoint *ep;
 	int l_nb;
@@ -1109,7 +1141,7 @@ static int sensor_patch(struct sensor_dev *sensor)
 	u16 patch;
 
 	ret = sensor_write_array(sensor, 0x2000, sizeof(array_0x2000),
-		array_0x2000);
+				 array_0x2000);
 	if (ret)
 		return ret;
 
@@ -1127,9 +1159,9 @@ static int sensor_patch(struct sensor_dev *sensor)
 	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) +
 	    DEVICE_FWPATCH_REVISION_MINOR) {
 		sensor_err(sensor, "bad patch version expected %d.%d got %d.%d",
-			DEVICE_FWPATCH_REVISION_MAJOR,
-			DEVICE_FWPATCH_REVISION_MINOR,
-			patch >> 8, patch & 0xff);
+			   DEVICE_FWPATCH_REVISION_MAJOR,
+			   DEVICE_FWPATCH_REVISION_MINOR,
+			   patch >> 8, patch & 0xff);
 		return -ENODEV;
 	}
 	sensor_info(sensor, "patch %d.%d applied", patch >> 8, patch & 0xff);
@@ -1148,7 +1180,7 @@ static int sensor_detect(struct sensor_dev *sensor)
 		return ret;
 	if (id != V5761_MODEL_ID && id != V5661_MODEL_ID) {
 		sensor_warn(sensor, "bad sensor ID expected %x or %x got %x",
-			V5761_MODEL_ID, V5661_MODEL_ID, id);
+			    V5761_MODEL_ID, V5661_MODEL_ID, id);
 		return -ENODEV;
 	}
 	sensor_dbg(3, sensor, "detected sensor id = 0x%04x", id);
@@ -1163,8 +1195,9 @@ static int sensor_detect(struct sensor_dev *sensor)
 		sensor->sensor_height = V5661_HEIGHT;
 		sensor->sensor_modes = v5661_mode_data;
 		sensor->current_mode = &v5661_mode_data[V5661_DEFAULT_MODE];
-	} else
+	} else {
 		BUG();
+	}
 
 	ret = wait_sensor_state(sensor, SENSOR_SW_STBY);
 	if (ret)
@@ -1224,7 +1257,6 @@ static int sensor_probe(struct i2c_client *client,
 			sensor->clk_freq);
 		return -EINVAL;
 	}
-
 
 	v4l2_i2c_subdev_init(&sensor->sd, client, &sensor_subdev_ops);
 	sensor->sd.flags = V4L2_SUBDEV_FL_HAS_DEVNODE;
