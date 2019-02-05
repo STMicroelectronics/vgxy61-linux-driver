@@ -55,6 +55,7 @@
 #define DEVICE_ROI0_START_V				0x0402
 #define DEVICE_ROI0_END_H				0x0404
 #define DEVICE_ROI0_END_V				0x0406
+#define DEVICE_PATGEN_CTRL				0x0440
 #define DEVICE_FRAME_CONTENT_CTRL			0x0478
 #define DEVICE_COARSE_EXPOSURE_LONG			0x0500
 #define DEVICE_COARSE_EXPOSURE_SHORT			0x0504
@@ -64,6 +65,14 @@
 #define DEVICE_FRAME_LENGTH				0x051a
 #define DEVICE_READOUT_CTRL				0x0530
 #define DEVICE_HDR_CTRL					0x0532
+#define DEVICE_PATGEN_LONG_DATA_GR			0x092c
+#define DEVICE_PATGEN_LONG_DATA_R			0x092e
+#define DEVICE_PATGEN_LONG_DATA_B			0x0930
+#define DEVICE_PATGEN_LONG_DATA_GB			0x0932
+#define DEVICE_PATGEN_SHORT_DATA_GR			0x0950
+#define DEVICE_PATGEN_SHORT_DATA_R			0x0952
+#define DEVICE_PATGEN_SHORT_DATA_B			0x0954
+#define DEVICE_PATGEN_SHORT_DATA_GB			0x0956
 
 #define V4L2_CID_EXPO_LONG			(V4L2_CID_USER_BASE | 0x1001)
 #define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
@@ -83,6 +92,12 @@ MODULE_PARM_DESC(debug, "Debug level 0-4");
 		v4l2_err(&(dev)->sd, fmt, ##arg)
 
 #include "vx5y61_patch.c"
+
+/* test patterns */
+static const char * const vx5y61_test_pattern_menu[] = {
+	"Disabled", "Solid", "Colorbar", "Gradbar",
+	"Hgrey", "Vgrey", "Dgrey", "PN28",
+};
 
 /* regulator supplies */
 static const char * const sensor_supply_name[] = {
@@ -846,6 +861,17 @@ static int sensor_update_gains(struct sensor_dev *sensor, u32 target)
 	return 0;
 }
 
+static int sensor_update_patgen(struct sensor_dev *sensor, u32 index)
+{
+	u32 pattern = index <= 3 ? index : index + 12;
+	u32 reg;
+
+	reg = (pattern << 18) | (pattern << 4);
+	if (index)
+		reg |= (1 << 16) | 1;
+	return sensor_write_reg32(sensor, DEVICE_PATGEN_CTRL, reg);
+}
+
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -886,6 +912,9 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_PWL:
 		ret = sensor_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
 				       ctrl->val);
+		break;
+	case V4L2_CID_TEST_PATTERN:
+		ret = sensor_update_patgen(sensor, ctrl->val);
 		break;
 	default:
 		ret = -EINVAL;
@@ -977,6 +1006,10 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
 	/* add V4L2_CID_PWL */
 	v4l2_ctrl_new_custom(hdl, &sensor_pwl_ctrl, NULL);
+	/* add pattern generator */
+	v4l2_ctrl_new_std_menu_items(hdl, ops, V4L2_CID_TEST_PATTERN,
+				     ARRAY_SIZE(vx5y61_test_pattern_menu) - 1,
+				     0, 0, vx5y61_test_pattern_menu);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 				 get_pixel_rate(sensor));
@@ -1102,7 +1135,6 @@ static int sensor_configure(struct sensor_dev *sensor)
 	int ret;
 
 	compute_pll_parameters_by_freq(sensor->clk_freq, &prediv, &mult);
-	/* we output compressed RAW8 */
 	/* configure clocks */
 	ret = sensor_write_reg32(sensor, DEVICE_EXT_CLOCK, sensor->clk_freq);
 	if (ret)
@@ -1125,6 +1157,15 @@ static int sensor_configure(struct sensor_dev *sensor)
 	ret = sensor_write_reg(sensor, DEVICE_HDR_CTRL, 1);
 	if (ret)
 		return ret;
+	/* set pattern generator solid to middle value */
+	ret = sensor_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GR, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_R, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_B, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GB, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GR, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_R, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_B, 0x800);
+	ret |= sensor_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GB, 0x800);
 
 	sensor->data_rate_in_mbps = (mult * sensor->clk_freq) / prediv;
 	sensor->pclk = (sensor->data_rate_in_mbps * 2) / 10;
