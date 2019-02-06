@@ -77,6 +77,7 @@
 #define V4L2_CID_EXPO_LONG			(V4L2_CID_USER_BASE | 0x1001)
 #define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
 #define V4L2_CID_PWL				(V4L2_CID_USER_BASE | 0x1003)
+#define V4L2_CID_HDR				(V4L2_CID_USER_BASE | 0x1004)
 
 static int debug;
 module_param(debug, int, 0644);
@@ -93,10 +94,18 @@ MODULE_PARM_DESC(debug, "Debug level 0-4");
 
 #include "vx5y61_patch.c"
 
-/* test patterns */
 static const char * const vx5y61_test_pattern_menu[] = {
 	"Disabled", "Solid", "Colorbar", "Gradbar",
 	"Hgrey", "Vgrey", "Dgrey", "PN28",
+};
+
+static const char * const vx5y61_hdr_modes[] = {
+	"hdr average",
+	"hdr linearize",
+	"hdr blend to add",
+	"hdr substraction",
+	"long only",
+	"short only",
 };
 
 /* regulator supplies */
@@ -872,6 +881,13 @@ static int sensor_update_patgen(struct sensor_dev *sensor, u32 index)
 	return sensor_write_reg32(sensor, DEVICE_PATGEN_CTRL, reg);
 }
 
+static int sensor_update_hdr(struct sensor_dev *sensor, u32 index)
+{
+	const u8 index2reg[] = {0x0, 0x1, 0x2, 0x4, 0xa, 0xb};
+
+	return sensor_write_reg(sensor, DEVICE_HDR_CTRL, index2reg[index]);
+}
+
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -915,6 +931,9 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 	case V4L2_CID_TEST_PATTERN:
 		ret = sensor_update_patgen(sensor, ctrl->val);
+		break;
+	case V4L2_CID_HDR:
+		ret = sensor_update_hdr(sensor, ctrl->val);
 		break;
 	default:
 		ret = -EINVAL;
@@ -983,6 +1002,17 @@ static const struct v4l2_ctrl_config sensor_pwl_ctrl = {
 	.flags		= 0,
 };
 
+static const struct v4l2_ctrl_config sensor_hdr_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_HDR,
+	.name		= "hdr modes",
+	.type		= V4L2_CTRL_TYPE_MENU,
+	.min		= 0,
+	.max		= ARRAY_SIZE(vx5y61_hdr_modes) - 1,
+	.def		= 1,
+	.qmenu		= vx5y61_hdr_modes,
+};
+
 static int sensor_init_controls(struct sensor_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &sensor_ctrl_ops;
@@ -1010,6 +1040,8 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	v4l2_ctrl_new_std_menu_items(hdl, ops, V4L2_CID_TEST_PATTERN,
 				     ARRAY_SIZE(vx5y61_test_pattern_menu) - 1,
 				     0, 0, vx5y61_test_pattern_menu);
+	/* add V4L2_CID_HDR */
+	v4l2_ctrl_new_custom(hdl, &sensor_hdr_ctrl, NULL);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 				 get_pixel_rate(sensor));
