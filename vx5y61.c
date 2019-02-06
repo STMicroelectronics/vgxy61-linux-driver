@@ -46,6 +46,11 @@
 #define DEVICE_EXT_CLOCK				0x0220
 #define DEVICE_CLK_PLL_PREDIV				0x0224
 #define DEVICE_CLK_SYS_PLL_MULT				0x0225
+#define DEVICE_GPIO_0_CTRL				0x0236
+#define DEVICE_GPIO_1_CTRL				0x0237
+#define DEVICE_GPIO_2_CTRL				0x0238
+#define DEVICE_GPIO_3_CTRL				0x0239
+#define DEVICE_SIGNALS_POLARITY_CTRL			0x023b
 #define DEVICE_LINE_LENGTH				0x0300
 #define DEVICE_ORIENTATION				0x0302
 #define DEVICE_FORMAT_CTRL				0x0305
@@ -63,6 +68,11 @@
 #define DEVICE_DIGITAL_GAIN_LONG			0x050a
 #define DEVICE_DIGITAL_GAIN_SHORT			0x0512
 #define DEVICE_FRAME_LENGTH				0x051a
+#define DEVICE_SIGNALS_CTRL				0x0522
+#define DEVICE_STROBE_LONG_START_DELAY			0x0528
+#define DEVICE_STROBE_LONG_END_DELAY			0x052a
+#define DEVICE_STROBE_SHORT_START_DELAY			0x052c
+#define DEVICE_STROBE_SHORT_END_DELAY			0x052e
 #define DEVICE_READOUT_CTRL				0x0530
 #define DEVICE_HDR_CTRL					0x0532
 #define DEVICE_PATGEN_LONG_DATA_GR			0x092c
@@ -78,6 +88,15 @@
 #define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
 #define V4L2_CID_PWL				(V4L2_CID_USER_BASE | 0x1003)
 #define V4L2_CID_HDR				(V4L2_CID_USER_BASE | 0x1004)
+#define V4L2_CID_GPIO0_MODE			(V4L2_CID_USER_BASE | 0x1010)
+#define V4L2_CID_GPIO1_MODE			(V4L2_CID_USER_BASE | 0x1011)
+#define V4L2_CID_GPIO2_MODE			(V4L2_CID_USER_BASE | 0x1012)
+#define V4L2_CID_GPIO3_MODE			(V4L2_CID_USER_BASE | 0x1013)
+#define V4L2_CID_GPIOS_POLARITY			(V4L2_CID_USER_BASE | 0x1018)
+#define V4L2_CID_GPIOS_STROBE_LONG_START_DELAY	(V4L2_CID_USER_BASE | 0x1019)
+#define V4L2_CID_GPIOS_STROBE_LONG_END_DELAY	(V4L2_CID_USER_BASE | 0x101a)
+#define V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY	(V4L2_CID_USER_BASE | 0x101b)
+#define V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY	(V4L2_CID_USER_BASE | 0x101c)
 
 static int debug;
 module_param(debug, int, 0644);
@@ -106,6 +125,13 @@ static const char * const vx5y61_hdr_modes[] = {
 	"hdr substraction",
 	"long only",
 	"short only",
+};
+
+static const char * const vx5y61_gpios_modes[] = {
+	"disabled",
+	"strobe long",
+	"strobe short",
+	"strobe envelope",
 };
 
 /* regulator supplies */
@@ -888,6 +914,38 @@ static int sensor_update_hdr(struct sensor_dev *sensor, u32 index)
 	return sensor_write_reg(sensor, DEVICE_HDR_CTRL, index2reg[index]);
 }
 
+static int sensor_update_gpiox_strobe_mode(struct sensor_dev *sensor, u32 mode,
+					   int idx)
+{
+	u16 reg;
+	int ret;
+
+	ret = sensor_read_reg16(sensor, DEVICE_SIGNALS_CTRL, &reg);
+	if (ret)
+		return ret;
+	reg &= ~(0xf << (idx * 4));
+	reg |= mode << (idx * 4);
+
+	return sensor_write_reg16(sensor, DEVICE_SIGNALS_CTRL, reg);
+}
+
+static int sensor_update_gpios_strobe_polarity(struct sensor_dev *sensor,
+					       int polarity)
+{
+	int ret = 0;
+
+	if (sensor->streaming)
+		return -EBUSY;
+
+	ret |= sensor_write_reg(sensor, DEVICE_GPIO_0_CTRL, polarity << 1);
+	ret |= sensor_write_reg(sensor, DEVICE_GPIO_1_CTRL, polarity << 1);
+	ret |= sensor_write_reg(sensor, DEVICE_GPIO_2_CTRL, polarity << 1);
+	ret |= sensor_write_reg(sensor, DEVICE_GPIO_3_CTRL, polarity << 1);
+	ret |= sensor_write_reg(sensor, DEVICE_SIGNALS_POLARITY_CTRL, polarity);
+
+	return ret;
+}
+
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -934,6 +992,37 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 	case V4L2_CID_HDR:
 		ret = sensor_update_hdr(sensor, ctrl->val);
+		break;
+	case V4L2_CID_GPIO0_MODE:
+		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 0);
+		break;
+	case V4L2_CID_GPIO1_MODE:
+		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 1);
+		break;
+	case V4L2_CID_GPIO2_MODE:
+		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 2);
+		break;
+	case V4L2_CID_GPIO3_MODE:
+		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 3);
+		break;
+	case V4L2_CID_GPIOS_POLARITY:
+		ret = sensor_update_gpios_strobe_polarity(sensor, ctrl->val);
+		break;
+	case V4L2_CID_GPIOS_STROBE_LONG_START_DELAY:
+		ret = sensor_write_reg(sensor, DEVICE_STROBE_LONG_START_DELAY,
+				       ctrl->val);
+		break;
+	case V4L2_CID_GPIOS_STROBE_LONG_END_DELAY:
+		ret = sensor_write_reg(sensor, DEVICE_STROBE_LONG_END_DELAY,
+				       ctrl->val);
+		break;
+	case V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY:
+		ret = sensor_write_reg(sensor, DEVICE_STROBE_SHORT_START_DELAY,
+				       ctrl->val);
+		break;
+	case V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY:
+		ret = sensor_write_reg(sensor, DEVICE_STROBE_SHORT_END_DELAY,
+				       ctrl->val);
 		break;
 	default:
 		ret = -EINVAL;
@@ -1013,6 +1102,102 @@ static const struct v4l2_ctrl_config sensor_hdr_ctrl = {
 	.qmenu		= vx5y61_hdr_modes,
 };
 
+static const struct v4l2_ctrl_config sensor_gpio0_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIO0_MODE,
+	.name		= "gpio0 mode",
+	.type		= V4L2_CTRL_TYPE_MENU,
+	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
+	.qmenu		= vx5y61_gpios_modes,
+};
+
+static const struct v4l2_ctrl_config sensor_gpio1_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIO1_MODE,
+	.name		= "gpio1 mode",
+	.type		= V4L2_CTRL_TYPE_MENU,
+	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
+	.qmenu		= vx5y61_gpios_modes,
+};
+
+static const struct v4l2_ctrl_config sensor_gpio2_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIO2_MODE,
+	.name		= "gpio2 mode",
+	.type		= V4L2_CTRL_TYPE_MENU,
+	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
+	.qmenu		= vx5y61_gpios_modes,
+};
+
+static const struct v4l2_ctrl_config sensor_gpio3_ctrl = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIO3_MODE,
+	.name		= "gpio3 mode",
+	.type		= V4L2_CTRL_TYPE_MENU,
+	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
+	.qmenu		= vx5y61_gpios_modes,
+};
+
+static const struct v4l2_ctrl_config sensor_strobe_pol = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIOS_POLARITY,
+	.name		= "gpios polarity",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= 0,
+	.max		= 1,
+	.step		= 1,
+	.def		= 0,
+	.flags		= 0,
+};
+
+static const struct v4l2_ctrl_config sensor_strobe_long_start_delay = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIOS_STROBE_LONG_START_DELAY,
+	.name		= "delay in line for start of long strobe",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= -128,
+	.max		= 127,
+	.step		= 1,
+	.def		= 0,
+	.flags		= 0,
+};
+
+static const struct v4l2_ctrl_config sensor_strobe_long_end_delay = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIOS_STROBE_LONG_END_DELAY,
+	.name		= "delay in line for end of long strobe",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= -128,
+	.max		= 127,
+	.step		= 1,
+	.def		= 0,
+	.flags		= 0,
+};
+
+static const struct v4l2_ctrl_config sensor_strobe_short_start_delay = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY,
+	.name		= "delay in line for start of short strobe",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= -128,
+	.max		= 127,
+	.step		= 1,
+	.def		= 0,
+	.flags		= 0,
+};
+
+static const struct v4l2_ctrl_config sensor_strobe_short_end_delay = {
+	.ops		= &sensor_ctrl_ops,
+	.id		= V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY,
+	.name		= "delay in line for end of short strobe",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= -128,
+	.max		= 127,
+	.step		= 1,
+	.def		= 0,
+	.flags		= 0,
+};
+
 static int sensor_init_controls(struct sensor_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &sensor_ctrl_ops;
@@ -1046,6 +1231,16 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 				 get_pixel_rate(sensor));
 	ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE | V4L2_CTRL_FLAG_READ_ONLY;
+	/* gpios stuff */
+	v4l2_ctrl_new_custom(hdl, &sensor_gpio0_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_gpio1_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_gpio2_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_gpio3_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_strobe_pol, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_strobe_long_start_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_strobe_long_end_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_strobe_short_start_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &sensor_strobe_short_end_delay, NULL);
 
 	if (hdl->error) {
 		ret = hdl->error;
@@ -1187,6 +1382,10 @@ static int sensor_configure(struct sensor_dev *sensor)
 		return ret;
 	/* and hdr linearize mode */
 	ret = sensor_write_reg(sensor, DEVICE_HDR_CTRL, 1);
+	if (ret)
+		return ret;
+	/* gpios default to disabled mode */
+	ret = sensor_write_reg16(sensor, DEVICE_SIGNALS_CTRL, 0);
 	if (ret)
 		return ret;
 	/* set pattern generator solid to middle value */

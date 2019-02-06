@@ -6,12 +6,8 @@ Todo list of think to be done in driver
    * new control for long/short ratio
 
      => remove V4L2\_CID\_EXPO\_LONG and V4L2\_CID\_EXPO\_SHORT ?
-
-   * new control(s) to handle gpio / strobe / edge placement
-    * see V4L2\_CID\_ILLUMINATORS\_1 / V4L2\_CID\_ILLUMINATORS\_2
 * Others very advance controls
    * multi context
    * master slave
    * ghost
    * temperature
-
