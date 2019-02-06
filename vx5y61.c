@@ -110,18 +110,18 @@ static const char * const sensor_supply_name[] = {
 #define SENSOR_NUM_SUPPLIES		ARRAY_SIZE(sensor_supply_name)
 #define SENSOR_MODE_LAST		{0, 0, 0}
 
-/* macro to convert float to 8.8 fixed point */
-#define F2FP(f)				((u32)((f) * 256))
+/* macro to convert index to 8.8 fixed point gain */
+#define I2FP(i)				(u32)(8192.0 / (32 - (i)))
 /* array of possibles analog gains in 8.8 fixed point */
 static const u16 analog_gains[29] = {
-	F2FP(1.00), F2FP(1.03), F2FP(1.07), F2FP(1.10),
-	F2FP(1.14), F2FP(1.19), F2FP(1.23), F2FP(1.28),
-	F2FP(1.33), F2FP(1.39), F2FP(1.45), F2FP(1.52),
-	F2FP(1.60), F2FP(1.68), F2FP(1.78), F2FP(1.88),
-	F2FP(2.00), F2FP(2.13), F2FP(2.29), F2FP(2.46),
-	F2FP(2.67), F2FP(2.91), F2FP(3.20), F2FP(3.56),
-	F2FP(4.00), F2FP(4.57), F2FP(5.33), F2FP(6.40),
-	F2FP(8.00)
+	I2FP(0), I2FP(1), I2FP(2), I2FP(3),
+	I2FP(4), I2FP(5), I2FP(6), I2FP(7),
+	I2FP(8), I2FP(9), I2FP(10), I2FP(11),
+	I2FP(12), I2FP(13), I2FP(14), I2FP(15),
+	I2FP(16), I2FP(17), I2FP(18), I2FP(19),
+	I2FP(20), I2FP(21), I2FP(22), I2FP(23),
+	I2FP(24), I2FP(25), I2FP(26), I2FP(27),
+	I2FP(28)
 };
 
 struct sensor_mode_info {
