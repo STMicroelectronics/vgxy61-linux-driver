@@ -207,6 +207,7 @@ struct sensor_dev {
 	int nb_of_lane;
 	int data_rate_in_mbps;
 	int pclk;
+	bool (*is_expo_valid)(int, int, int);
 	/* lock to protect all members below */
 	struct mutex lock;
 	struct v4l2_ctrl_handler ctrl_handler;
@@ -217,6 +218,7 @@ struct sensor_dev {
 	struct v4l2_fract frame_interval;
 	bool hflip;
 	bool vflip;
+	int expo_ms;
 };
 
 static u8 get_bpp_by_code(__u32 code)
@@ -274,6 +276,24 @@ static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
 	 * quality.
 	 */
 	*mult = (804000000U * (*prediv) + freq / 2) / freq;
+}
+
+static bool is_expo_valid_v5661(int frame_length, int long_line_nb,
+				int short_line_nb)
+{
+	int min_frame_length = max(1131, long_line_nb) +
+			       max(15, short_line_nb) + 66;
+
+	return frame_length >= min_frame_length;
+}
+
+static bool is_expo_valid_v5761(int frame_length, int long_line_nb,
+				int short_line_nb)
+{
+	int min_frame_length = max(1228, long_line_nb) +
+			       max(19, short_line_nb) + 66;
+
+	return frame_length >= min_frame_length;
 }
 
 static inline struct sensor_dev *to_sensor_dev(struct v4l2_subdev *sd)
@@ -492,6 +512,69 @@ static int sensor_poll_reg(struct sensor_dev *sensor, u16 reg, u8 poll_val)
 	return ret;
 }
 
+static bool is_expo_valid(struct sensor_dev *sensor, int frame_length,
+			  int long_line_nb, int short_line_nb, int *expo_ms)
+{
+	if (sensor->is_expo_valid(frame_length, long_line_nb, short_line_nb))
+		return true;
+	*expo_ms = *expo_ms - 1;
+
+	return false;
+}
+
+static int apply_exposure(struct sensor_dev *sensor)
+{
+	u16 line_length;
+	u16 frame_length;
+	int line_duration_ns;
+	int long_expo_line_nb;
+	int short_expo_line_nb;
+	int ret;
+	int expo_ms = sensor->expo_ms;
+
+	sensor_dbg(3, sensor, "%s request expo %d ms", __func__, expo_ms);
+	/* first read line_length and frame_length */
+	ret = sensor_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
+	if (ret)
+		return ret;
+	ret = sensor_read_reg16(sensor, DEVICE_FRAME_LENGTH, &frame_length);
+	if (ret)
+		return ret;
+	line_duration_ns = div64_u64((u64)line_length * 1000000000,
+				     sensor->pclk);
+
+	/* compute long and short exposure int line number and validate against
+	 * sensor constraints.
+	 */
+	do {
+		/* compute long exposure in line nb */
+		long_expo_line_nb = (expo_ms * 1000000 + line_duration_ns / 2) /
+				    line_duration_ns;
+		long_expo_line_nb = max(10, long_expo_line_nb);
+		long_expo_line_nb = min_t(int, frame_length, long_expo_line_nb);
+
+		/* compute short exposure in line nb */
+		/* we use a constant ratio of 10 */
+		short_expo_line_nb = (long_expo_line_nb + 5) / 10;
+	} while (!is_expo_valid(sensor, frame_length, long_expo_line_nb,
+		 short_expo_line_nb, &expo_ms));
+
+	/* applied compute values. We first set expo to zero to avoid forbidden
+	 * parameters couple.
+	 */
+	ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT, 0);
+	ret |= sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
+				 long_expo_line_nb);
+	ret |= sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
+				 short_expo_line_nb);
+	if (ret)
+		return ret;
+	sensor_dbg(3, sensor, "%s applied expo %d ms", __func__, expo_ms);
+	sensor->expo_ms = expo_ms;
+
+	return 0;
+}
+
 static int set_frame_rate(struct sensor_dev *sensor)
 {
 	u16 line_length;
@@ -596,6 +679,11 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 
 	/* configure frame rate */
 	ret = set_frame_rate(sensor);
+	if (ret)
+		return ret;
+
+	/* configure exposure */
+	ret = apply_exposure(sensor);
 	if (ret)
 		return ret;
 
@@ -946,6 +1034,15 @@ static int sensor_update_gpios_strobe_polarity(struct sensor_dev *sensor,
 	return ret;
 }
 
+static int sensor_set_exposure(struct sensor_dev *sensor, int expo_ms)
+{
+	sensor->expo_ms = expo_ms;
+	if (sensor->streaming)
+		return apply_exposure(sensor);
+
+	return 0;
+}
+
 static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -954,10 +1051,8 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 
 	switch (ctrl->id) {
 	case V4L2_CID_EXPOSURE:
-		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
-					 ctrl->val);
-		ret |= sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
-					  ctrl->val * 10);
+		ret = sensor_set_exposure(sensor, ctrl->val);
+		ctrl->val = sensor->expo_ms;
 		break;
 	case V4L2_CID_GAIN:
 		ret = sensor_update_gains(sensor, ctrl->val);
@@ -1209,7 +1304,7 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	/* we can use our own mutex for the ctrl lock */
 	hdl->lock = &sensor->lock;
 	/* V4L2_CID_EXPOSURE */
-	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE, 1, 40, 1, 20);
+	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE, 1, 500, 1, 10);
 	/* V4L2_CID_GAIN. This is 8.8 fixed point value */
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_GAIN, 0, 0x3fff, 1, 0x100);
 	/* add V4L2_CID_EXPO_LONG */
@@ -1462,11 +1557,13 @@ static int sensor_detect(struct sensor_dev *sensor)
 		sensor->sensor_height = V5761_HEIGHT;
 		sensor->sensor_modes = v5761_mode_data;
 		sensor->current_mode = &v5761_mode_data[V5761_DEFAULT_MODE];
+		sensor->is_expo_valid = is_expo_valid_v5761;
 	} else if (id == V5661_MODEL_ID) {
 		sensor->sensor_width = V5661_WIDTH;
 		sensor->sensor_height = V5661_HEIGHT;
 		sensor->sensor_modes = v5661_mode_data;
 		sensor->current_mode = &v5661_mode_data[V5661_DEFAULT_MODE];
+		sensor->is_expo_valid = is_expo_valid_v5661;
 	} else {
 		BUG();
 	}
@@ -1503,6 +1600,7 @@ static int sensor_probe(struct i2c_client *client,
 	sensor->fmt.colorspace = V4L2_COLORSPACE_SRGB;
 	sensor->frame_interval.numerator = 1;
 	sensor->frame_interval.denominator = 60;
+	sensor->expo_ms = 10;
 
 	endpoint = fwnode_graph_get_next_endpoint(
 		of_fwnode_handle(dev->of_node), NULL);
