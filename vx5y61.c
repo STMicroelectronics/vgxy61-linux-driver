@@ -84,8 +84,6 @@
 #define DEVICE_PATGEN_SHORT_DATA_B			0x0954
 #define DEVICE_PATGEN_SHORT_DATA_GB			0x0956
 
-#define V4L2_CID_EXPO_LONG			(V4L2_CID_USER_BASE | 0x1001)
-#define V4L2_CID_EXPO_SHORT			(V4L2_CID_USER_BASE | 0x1002)
 #define V4L2_CID_PWL				(V4L2_CID_USER_BASE | 0x1003)
 #define V4L2_CID_HDR				(V4L2_CID_USER_BASE | 0x1004)
 #define V4L2_CID_GPIO0_MODE			(V4L2_CID_USER_BASE | 0x1010)
@@ -1057,10 +1055,6 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_GAIN:
 		ret = sensor_update_gains(sensor, ctrl->val);
 		break;
-	case V4L2_CID_EXPO_LONG:
-		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
-					 ctrl->val);
-		break;
 	case V4L2_CID_VFLIP:
 	case V4L2_CID_HFLIP:
 		if (sensor->streaming) {
@@ -1074,10 +1068,6 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		ret = sensor_write_reg(sensor, DEVICE_ORIENTATION,
 				       sensor->hflip | (sensor->vflip << 1));
 		break;
-	case V4L2_CID_EXPO_SHORT:
-		ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
-					 ctrl->val);
-		break;
 	case V4L2_CID_PWL:
 		ret = sensor_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
 				       ctrl->val);
@@ -1089,16 +1079,11 @@ static int sensor_s_ctrl(struct v4l2_ctrl *ctrl)
 		ret = sensor_update_hdr(sensor, ctrl->val);
 		break;
 	case V4L2_CID_GPIO0_MODE:
-		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 0);
-		break;
 	case V4L2_CID_GPIO1_MODE:
-		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 1);
-		break;
 	case V4L2_CID_GPIO2_MODE:
-		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 2);
-		break;
 	case V4L2_CID_GPIO3_MODE:
-		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val, 3);
+		ret = sensor_update_gpiox_strobe_mode(sensor, ctrl->val,
+			ctrl->id - V4L2_CID_GPIO0_MODE);
 		break;
 	case V4L2_CID_GPIOS_POLARITY:
 		ret = sensor_update_gpios_strobe_polarity(sensor, ctrl->val);
@@ -1148,30 +1133,6 @@ static int sensor_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 static const struct v4l2_ctrl_ops sensor_ctrl_ops = {
 	.g_volatile_ctrl = sensor_g_volatile_ctrl,
 	.s_ctrl = sensor_s_ctrl,
-};
-
-static const struct v4l2_ctrl_config sensor_expo_long_ctrl = {
-	.ops		= &sensor_ctrl_ops,
-	.id		= V4L2_CID_EXPO_LONG,
-	.name		= "long exposure in line number",
-	.type		= V4L2_CTRL_TYPE_INTEGER,
-	.min		= 10,
-	.max		= 65535,
-	.step		= 1,
-	.def		= 200,
-	.flags		= 0,
-};
-
-static const struct v4l2_ctrl_config sensor_expo_short_ctrl = {
-	.ops		= &sensor_ctrl_ops,
-	.id		= V4L2_CID_EXPO_SHORT,
-	.name		= "short exposure in line number",
-	.type		= V4L2_CTRL_TYPE_INTEGER,
-	.min		= 0,
-	.max		= 65535,
-	.step		= 1,
-	.def		= 20,
-	.flags		= 0,
 };
 
 static const struct v4l2_ctrl_config sensor_pwl_ctrl = {
@@ -1307,10 +1268,6 @@ static int sensor_init_controls(struct sensor_dev *sensor)
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE, 1, 500, 1, 10);
 	/* V4L2_CID_GAIN. This is 8.8 fixed point value */
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_GAIN, 0, 0x3fff, 1, 0x100);
-	/* add V4L2_CID_EXPO_LONG */
-	v4l2_ctrl_new_custom(hdl, &sensor_expo_long_ctrl, NULL);
-	/* add V4L2_CID_EXPO_SHORT */
-	v4l2_ctrl_new_custom(hdl, &sensor_expo_short_ctrl, NULL);
 	/* add flipping */
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1, 0);
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
