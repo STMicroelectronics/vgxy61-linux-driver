@@ -142,6 +142,7 @@ static const char * const sensor_supply_name[] = {
 
 #define SENSOR_NUM_SUPPLIES		ARRAY_SIZE(sensor_supply_name)
 #define SENSOR_MODE_LAST		{0, 0, 0}
+#define SENSOR_RATE_LAST		0
 
 /* macro to convert index to 8.8 fixed point gain */
 #define I2FP(i)				(u32)(8192.0 / (32 - (i)))
@@ -171,7 +172,10 @@ static const u32 sensor_supported_codes[] = {
 	MEDIA_BUS_FMT_SGBRG16_1X16
 };
 
-const int sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2 };
+const int v5661_sensor_frame_rates[] = { 75, 60, 30, 15, 10, 5, 2,
+					SENSOR_RATE_LAST};
+const int v5761_sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2,
+					SENSOR_RATE_LAST};
 
 static const struct sensor_mode_info v5661_mode_data[] = {
 	{1464, 1104, 0},
@@ -213,6 +217,7 @@ struct sensor_dev {
 	struct v4l2_mbus_framefmt fmt;
 	const struct sensor_mode_info *sensor_modes;
 	const struct sensor_mode_info *current_mode;
+	const int *sensor_rates;
 	struct v4l2_fract frame_interval;
 	bool hflip;
 	bool vflip;
@@ -762,7 +767,7 @@ static int sensor_s_frame_interval(struct v4l2_subdev *sd,
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 	u64 req_int, err, min_err = ~0ULL;
 	u64 test_int;
-	int i;
+	int i = 0;
 	int ret;
 
 	if (fi->pad != 0)
@@ -783,14 +788,15 @@ static int sensor_s_frame_interval(struct v4l2_subdev *sd,
 	/* find nearest period */
 	req_int = div64_u64((u64)(fi->interval.numerator * 10000),
 			    fi->interval.denominator);
-	for (i = 0; i < ARRAY_SIZE(sensor_frame_rates); i++) {
-		test_int = div64_u64((u64)10000, sensor_frame_rates[i]);
+	while (sensor->sensor_rates[i]) {
+		test_int = div64_u64((u64)10000, sensor->sensor_rates[i]);
 		err = abs(test_int - req_int);
 		if (err < min_err) {
 			fi->interval.numerator = 1;
-			fi->interval.denominator = sensor_frame_rates[i];
+			fi->interval.denominator = sensor->sensor_rates[i];
 			min_err = err;
 		}
+		i++;
 	}
 	sensor->frame_interval = fi->interval;
 	sensor_dbg(1, sensor, "%s set     %d/%d\n", __func__,
@@ -917,6 +923,16 @@ static int sensor_enum_frame_size(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static int sensor_cal_nb_rates(const int *rates)
+{
+	int nb_rates = 0;
+
+	while (*rates++)
+		nb_rates++;
+
+	return nb_rates;
+}
+
 static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 				      struct v4l2_subdev_pad_config *cfg,
 				      struct v4l2_subdev_frame_interval_enum
@@ -924,10 +940,11 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 {
 	struct sensor_dev *sensor = to_sensor_dev(sd);
 	const struct sensor_mode_info *mode = sensor->sensor_modes;
+	int nb_rates = sensor_cal_nb_rates(sensor->sensor_rates);
 
 	if (fie->pad != 0)
 		return -EINVAL;
-	if (fie->index >= ARRAY_SIZE(sensor_frame_rates))
+	if (fie->index >= nb_rates)
 		return -EINVAL;
 	do {
 		if (mode->width == fie->width && mode->height == fie->height)
@@ -937,7 +954,7 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 		return -EINVAL;
 
 	fie->interval.numerator = 1;
-	fie->interval.denominator = sensor_frame_rates[fie->index];
+	fie->interval.denominator = sensor->sensor_rates[fie->index];
 
 	return 0;
 }
@@ -1515,12 +1532,14 @@ static int sensor_detect(struct sensor_dev *sensor)
 		sensor->sensor_modes = v5761_mode_data;
 		sensor->current_mode = &v5761_mode_data[V5761_DEFAULT_MODE];
 		sensor->is_expo_valid = is_expo_valid_v5761;
+		sensor->sensor_rates = v5761_sensor_frame_rates;
 	} else if (id == V5661_MODEL_ID) {
 		sensor->sensor_width = V5661_WIDTH;
 		sensor->sensor_height = V5661_HEIGHT;
 		sensor->sensor_modes = v5661_mode_data;
 		sensor->current_mode = &v5661_mode_data[V5661_DEFAULT_MODE];
 		sensor->is_expo_valid = is_expo_valid_v5661;
+		sensor->sensor_rates = v5661_sensor_frame_rates;
 	} else {
 		BUG();
 	}
