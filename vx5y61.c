@@ -83,6 +83,7 @@
 #define DEVICE_PATGEN_SHORT_DATA_R			0x0952
 #define DEVICE_PATGEN_SHORT_DATA_B			0x0954
 #define DEVICE_PATGEN_SHORT_DATA_GB			0x0956
+#define DEVICE_BYPASS_CTRL				0x0a60
 
 #define V4L2_CID_PWL				(V4L2_CID_USER_BASE | 0x1003)
 #define V4L2_CID_HDR				(V4L2_CID_USER_BASE | 0x1004)
@@ -1481,6 +1482,10 @@ static int sensor_configure(struct sensor_dev *sensor)
 		return ret;
 	/* and hdr linearize mode */
 	ret = sensor_write_reg(sensor, DEVICE_HDR_CTRL, 1);
+	if (ret)
+		return ret;
+	/* disable asil lines */
+	ret = sensor_write_reg(sensor, DEVICE_BYPASS_CTRL, 4);
 	if (ret)
 		return ret;
 	/* gpios default to disabled mode */
