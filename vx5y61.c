@@ -515,6 +515,32 @@ static int sensor_poll_reg(struct sensor_dev *sensor, u16 reg, u8 poll_val)
 	return ret;
 }
 
+static int sensor_check_bw(struct sensor_dev *sensor)
+{
+	const int sot_cost = 1056;
+	int binning_scale = 1 << sensor->current_mode->bin_mode;
+	int bpp = get_bpp_by_code(sensor->fmt.code);
+	int max_bit_per_line;
+	int bit_per_line;
+	u16 line_length;
+	u64 line_rate;
+	int ret;
+
+	ret = sensor_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
+	if (ret)
+		return ret;
+
+	line_rate = sensor->nb_of_lane * sensor->data_rate_in_mbps *
+		   (u64)line_length;
+	max_bit_per_line = div64_u64(line_rate, sensor->pclk) - sot_cost;
+	bit_per_line = (bpp * sensor->current_mode->width) / binning_scale;
+
+	sensor_dbg(3, sensor, "max_bit_per_line = %d\n", max_bit_per_line);
+	sensor_dbg(3, sensor, "required bit_per_line = %d\n", bit_per_line);
+
+	return bit_per_line > max_bit_per_line ? -EINVAL : 0;
+}
+
 static bool is_expo_valid(struct sensor_dev *sensor, int frame_length,
 			  int long_line_nb, int short_line_nb, int *expo_ms)
 {
@@ -647,6 +673,10 @@ static int sensor_stream_enable(struct sensor_dev *sensor)
 	int width = sensor->current_mode->width * scale;
 	int height = sensor->current_mode->height * scale;
 	int ret;
+
+	ret = sensor_check_bw(sensor);
+	if (ret)
+		return ret;
 
 	/* configure output mode */
 	ret = sensor_write_reg(sensor, DEVICE_FORMAT_CTRL,
