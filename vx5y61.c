@@ -22,7 +22,7 @@
 #include <linux/clkdev.h>
 #include <linux/delay.h>
 
-#define VX5Y61_VERSION					"0.2.0"
+#define VX5Y61_VERSION					"0.4.0"
 
 #define WRITE_MULTIPLE_CHUNK_MAX			16
 
