@@ -210,7 +210,8 @@ struct sensor_dev {
 	int nb_of_lane;
 	int data_rate_in_mbps;
 	int pclk;
-	bool (*is_expo_valid)(int, int, int);
+	bool (*is_expo_valid)(int frame_length, int long_line_nb,
+			      int short_line_nb);
 	/* lock to protect all members below */
 	struct mutex lock;
 	struct v4l2_ctrl_handler ctrl_handler;
@@ -267,8 +268,10 @@ static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
 	const unsigned int predivs[] = {1, 2, 4};
 	int i;
 
-	/* freq range is [6Mhz-27Mhz]. already checked */
-	/* output of divider should be in [6Mhz-12Mhz[ */
+	/*
+	 * freq range is [6Mhz-27Mhz] already checked.
+	 * output of divider should be in [6Mhz-12Mhz[.
+	 */
 	for (i = 0; i < ARRAY_SIZE(predivs); i++) {
 		*prediv = predivs[i];
 		if (freq / *prediv < 12000000)
@@ -276,7 +279,8 @@ static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
 	}
 	BUG_ON(i == ARRAY_SIZE(predivs));
 
-	/* target freq in 804Mhz. Don't change this has it will impact image
+	/*
+	 * target freq is 804Mhz. Don't change this has it will impact image
 	 * quality.
 	 */
 	*mult = (804000000U * (*prediv) + freq / 2) / freq;
@@ -573,7 +577,8 @@ static int apply_exposure(struct sensor_dev *sensor)
 	line_duration_ns = div64_u64((u64)line_length * 1000000000,
 				     sensor->pclk);
 
-	/* compute long and short exposure int line number and validate against
+	/*
+	 * compute long and short exposure int line number and validate against
 	 * sensor constraints.
 	 */
 	do {
@@ -589,7 +594,8 @@ static int apply_exposure(struct sensor_dev *sensor)
 	} while (!is_expo_valid(sensor, frame_length, long_expo_line_nb,
 		 short_expo_line_nb, &expo_ms));
 
-	/* applied compute values. We first set expo to zero to avoid forbidden
+	/*
+	 * applied compute values. We first set expo to zero to avoid forbidden
 	 * parameters couple.
 	 */
 	ret = sensor_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT, 0);
@@ -1411,7 +1417,8 @@ static int sensor_tx_from_ep(struct sensor_dev *sensor,
 		log2phy[l] = ep->bus.mipi_csi2.data_lanes[l - 1];
 		phy2log[log2phy[l]] = l;
 	}
-	/* then fill remaining slots for every physical slot have something
+	/*
+	 * then fill remaining slots for every physical slot have something
 	 * valid for hardware stuff.
 	 */
 	for (p = 0; p < 5; p++) {
