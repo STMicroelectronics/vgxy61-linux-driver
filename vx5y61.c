@@ -535,8 +535,8 @@ static int sensor_check_bw(struct sensor_dev *sensor)
 	if (ret)
 		return ret;
 
-	line_rate = sensor->nb_of_lane * sensor->data_rate_in_mbps *
-		   (u64)line_length;
+	line_rate = sensor->nb_of_lane * (u64)sensor->data_rate_in_mbps *
+		    line_length;
 	max_bit_per_line = div64_u64(line_rate, sensor->pclk) - sot_cost;
 	bit_per_line = (bpp * sensor->current_mode->width) / binning_scale;
 
@@ -998,8 +998,8 @@ static int sensor_enum_frame_interval(struct v4l2_subdev *sd,
 
 static s32 get_pixel_rate(struct sensor_dev *sensor)
 {
-	return (sensor->data_rate_in_mbps * sensor->nb_of_lane) /
-		get_bpp_by_code(sensor->fmt.code);
+	return div64_u64((u64)sensor->data_rate_in_mbps * sensor->nb_of_lane,
+			 get_bpp_by_code(sensor->fmt.code));
 }
 
 static int sensor_update_gains(struct sensor_dev *sensor, u32 target)
