@@ -1,0 +1,48 @@
+STMicroelectronics vx5y61 HDR global shutter sensor family
+
+STMicroelectronics vx5y61 family has a CSI-2 output port. CSI-2 output is a
+quad lanes 800Mbps per lane.
+Supported formats are RAW8, RAW10, RAW12, RAW14 and RAW16.
+Following part number are supported:
+- VG5661 and VD5661 are 1.6 Mpx (1464 x 1104) monochrome sensors. Maximum
+frame rate is 75 fps.
+- VG5761 and VD5761 are 2.3 Mpx (1944 x 1204) monochrome sensors. Maximum
+frame rate is 60 fps.
+
+Required Properties:
+- compatible: shall be "st,st-vx5y61"
+- clocks: reference to the xclk input clock.
+- clock-names: shall be "xclk".
+- VCORE-supply: sensor digital core supply. Must be 1.2 volts.
+- VDDIO-supply: sensor digital IO supply. Must be 1.8 volts.
+- VANA-supply: sensor analog supply. Must be 2.8 volts.
+- AVDDRT-supply: sensor internal regulator supply. Must be 2.8 volts.
+
+Optional Properties:
+- reset-gpios: reference to the GPIO connected to the reset pin, if any.
+	       This is an active low signal to the vx5y61.
+
+The device node must contain one 'port' child node for its digital output
+video port, in accordance with the video interface bindings defined in
+Documentation/devicetree/bindings/media/video-interfaces.txt.
+
+Example:
+
+vx5y61: csi2tx@10 {
+	compatible = "st,st-vx5y61";
+	reg = <0x10>;
+	status = "okay";
+	clocks = <&clk_ext_camera>;
+	clock-names = "xclk";
+	VCORE-supply = <&v1v2>;
+	VDDIO-supply = <&v1v8>;
+	VANA-supply = <&v2v8>;
+	AVDDRT-supply = <&v2v8>;
+	reset-gpios = <&mfxgpio 18 GPIO_ACTIVE_LOW>;
+	port {
+		ep0: endpoint {
+			data-lanes = <1 2 3 4>;
+			remote-endpoint = <&mipi_csi2_out>;
+		};
+	};
+};

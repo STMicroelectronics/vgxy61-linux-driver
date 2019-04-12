@@ -1,1 +1,1 @@
-obj-$(CONFIG_DRIVER_VX5Y61)     += vx5y61.o
+obj-$(CONFIG_DRIVER_ST_VX5Y61)     += st-vx5y61.o
