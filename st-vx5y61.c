@@ -264,7 +264,7 @@ static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
 	BUG_ON(i == ARRAY_SIZE(predivs));
 
 	/*
-	 * target freq is 804Mhz. Don't change this has it will impact image
+	 * target freq is 804Mhz. Don't change this as it will impact image
 	 * quality.
 	 */
 	*mult = (804000000U * (*prediv) + freq / 2) / freq;
@@ -653,7 +653,17 @@ static int vx5y61_try_fmt_internal(struct v4l2_subdev *sd,
 {
 	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
 	const struct vx5y61_mode_info *mode = sensor->sensor_modes;
+	unsigned int index;
 
+	/* select code */
+	for (index = 0; index < ARRAY_SIZE(vx5y61_supported_codes); index++) {
+		if (vx5y61_supported_codes[index] == fmt->code)
+			break;
+	}
+	if (index == ARRAY_SIZE(vx5y61_supported_codes))
+		index = 0;
+
+	/* select size */
 	do {
 		if (mode->width <= fmt->width && mode->height <= fmt->height)
 			break;
@@ -662,9 +672,11 @@ static int vx5y61_try_fmt_internal(struct v4l2_subdev *sd,
 		mode--;
 
 	*new_mode = mode;
+	fmt->code = vx5y61_supported_codes[index];
 	fmt->width = mode->width;
 	fmt->height = mode->height;
 	fmt->colorspace = V4L2_COLORSPACE_SRGB;
+	fmt->field = V4L2_FIELD_NONE;
 
 	return 0;
 }
@@ -894,6 +906,7 @@ static int vx5y61_set_fmt(struct v4l2_subdev *sd,
 	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
 	const struct vx5y61_mode_info *new_mode;
+	struct v4l2_mbus_framefmt *fmt;
 	int ret;
 
 	if (format->pad != 0)
@@ -915,18 +928,16 @@ static int vx5y61_set_fmt(struct v4l2_subdev *sd,
 		goto out;
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
-		struct v4l2_mbus_framefmt *fmt =
-			v4l2_subdev_get_try_format(sd, cfg, 0);
-
-		*fmt = format->format;
-		goto out;
+		fmt = v4l2_subdev_get_try_format(sd, cfg, 0);
+	} else {
+		fmt = &sensor->fmt;
+		sensor->current_mode = new_mode;
 	}
+	*fmt = format->format;
 
-	/* here apply selected format */
-	sensor->current_mode = new_mode;
-	sensor->fmt = format->format;
 out:
 	mutex_unlock(&sensor->lock);
+
 	return ret;
 }
 
