@@ -125,6 +125,10 @@ static const char * const vx5y61_supply_name[] = {
 	"AVDDRT"
 };
 
+static const s64 link_freq[] = {
+	402000000ULL
+};
+
 #define VX5Y61_NUM_SUPPLIES		ARRAY_SIZE(vx5y61_supply_name)
 #define VX5Y61_MODE_LAST		{0, 0, 0}
 #define VX5Y61_RATE_LAST		0
@@ -1346,6 +1350,9 @@ static int vx5y61_init_controls(struct vx5y61_dev *sensor)
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 				 get_pixel_rate(sensor));
 	ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE | V4L2_CTRL_FLAG_READ_ONLY;
+	ctrl = v4l2_ctrl_new_int_menu(hdl, ops, V4L2_CID_LINK_FREQ,
+				      ARRAY_SIZE(link_freq) - 1, 0, link_freq);
+	ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	/* gpios stuff */
 	v4l2_ctrl_new_custom(hdl, &vx5y61_gpio0_ctrl, NULL);
 	v4l2_ctrl_new_custom(hdl, &vx5y61_gpio1_ctrl, NULL);
