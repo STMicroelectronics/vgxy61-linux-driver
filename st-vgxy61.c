@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Driver for vx5y61 sensor families
+ * Driver for vgxy61 global shutter sensor family
  *
  * Copyright (C) STMicroelectronics SA 2019
  * Authors: Mickael Guene <mickael.guene@st.com>
@@ -24,14 +24,16 @@
 #define WRITE_MULTIPLE_CHUNK_MAX			16
 
 #define DEVICE_MODEL_ID_REG				0x0000
-#define V5661_MODEL_ID					0x5661
-#define V5761_MODEL_ID					0x5761
-#define V5661_WIDTH					1464
-#define V5661_HEIGHT					1104
-#define V5761_WIDTH					1944
-#define V5761_HEIGHT					1204
-#define V5661_DEFAULT_MODE				1
-#define V5761_DEFAULT_MODE				1
+#define VG5661_MODEL_ID					0x5661
+#define VG6661_MODEL_ID					0x6661
+#define VG5761_MODEL_ID					0x5761
+#define VG6761_MODEL_ID					0x6761
+#define VGX661_WIDTH					1464
+#define VGX661_HEIGHT					1104
+#define VGX761_WIDTH					1944
+#define VGX761_HEIGHT					1204
+#define VGX661_DEFAULT_MODE				1
+#define VGX761_DEFAULT_MODE				1
 #define DEVICE_FWPATCH_REVISION				0x0016
 #define DEVICE_SYSTEM_FSM				0x0020
 #define SENSOR_SW_STBY					0x03
@@ -94,14 +96,14 @@
 #define V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY	(V4L2_CID_USER_BASE | 0x101b)
 #define V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY	(V4L2_CID_USER_BASE | 0x101c)
 
-#include "st-vx5y61_patch.c"
+#include "st-vgxy61_patch.c"
 
-static const char * const vx5y61_test_pattern_menu[] = {
+static const char * const vgxy61_test_pattern_menu[] = {
 	"Disabled", "Solid", "Colorbar", "Gradbar",
 	"Hgrey", "Vgrey", "Dgrey", "PN28",
 };
 
-static const char * const vx5y61_hdr_modes[] = {
+static const char * const vgxy61_hdr_modes[] = {
 	"hdr average",
 	"hdr linearize",
 	"hdr blend to add",
@@ -110,7 +112,7 @@ static const char * const vx5y61_hdr_modes[] = {
 	"short only",
 };
 
-static const char * const vx5y61_gpios_modes[] = {
+static const char * const vgxy61_gpios_modes[] = {
 	"disabled",
 	"strobe long",
 	"strobe short",
@@ -118,7 +120,7 @@ static const char * const vx5y61_gpios_modes[] = {
 };
 
 /* regulator supplies */
-static const char * const vx5y61_supply_name[] = {
+static const char * const vgxy61_supply_name[] = {
 	"VCORE",
 	"VDDIO",
 	"VANA",
@@ -129,9 +131,9 @@ static const s64 link_freq[] = {
 	402000000ULL
 };
 
-#define VX5Y61_NUM_SUPPLIES		ARRAY_SIZE(vx5y61_supply_name)
-#define VX5Y61_MODE_LAST		{0, 0, 0}
-#define VX5Y61_RATE_LAST		0
+#define VGXY61_NUM_SUPPLIES		ARRAY_SIZE(vgxy61_supply_name)
+#define VGXY61_MODE_LAST		{0, 0, 0}
+#define VGXY61_RATE_LAST		0
 
 /* macro to convert index to 8.8 fixed point gain */
 #define I2FP(i)				(u32)(8192.0 / (32 - (i)))
@@ -147,13 +149,13 @@ static const u16 analog_gains[29] = {
 	I2FP(28)
 };
 
-struct vx5y61_mode_info {
+struct vgxy61_mode_info {
 	u32 width;
 	u32 height;
 	int bin_mode;
 };
 
-static const u32 vx5y61_supported_codes[] = {
+static const u32 vgxy61_supported_codes[] = {
 	MEDIA_BUS_FMT_SGBRG8_1X8,
 	MEDIA_BUS_FMT_SGBRG10_1X10,
 	MEDIA_BUS_FMT_SGBRG12_1X12,
@@ -161,34 +163,34 @@ static const u32 vx5y61_supported_codes[] = {
 	MEDIA_BUS_FMT_SGBRG16_1X16
 };
 
-const int v5661_sensor_frame_rates[] = { 75, 60, 30, 15, 10, 5, 2,
-					VX5Y61_RATE_LAST};
-const int v5761_sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2,
-					VX5Y61_RATE_LAST};
+const int vgx661_sensor_frame_rates[] = { 75, 60, 30, 15, 10, 5, 2,
+					VGXY61_RATE_LAST};
+const int vgx761_sensor_frame_rates[] = { 60, 30, 15, 10, 5, 2,
+					VGXY61_RATE_LAST};
 
-static const struct vx5y61_mode_info v5661_mode_data[] = {
+static const struct vgxy61_mode_info vgx661_mode_data[] = {
 	{1464, 1104, 0},
 	{1280, 720, 0},
 	{640, 480, 1},
 	{320, 240, 2},
-	VX5Y61_MODE_LAST
+	VGXY61_MODE_LAST
 };
 
-static const struct vx5y61_mode_info v5761_mode_data[] = {
+static const struct vgxy61_mode_info vgx761_mode_data[] = {
 	{1944, 1204, 0},
 	{1920, 1080, 0},
 	{1464, 1104, 0},
 	{1280, 720, 0},
 	{640, 480, 1},
 	{320, 240, 2},
-	VX5Y61_MODE_LAST
+	VGXY61_MODE_LAST
 };
 
-struct vx5y61_dev {
+struct vgxy61_dev {
 	struct i2c_client *i2c_client;
 	struct v4l2_subdev sd;
 	struct media_pad pad;
-	struct regulator_bulk_data supplies[VX5Y61_NUM_SUPPLIES];
+	struct regulator_bulk_data supplies[VGXY61_NUM_SUPPLIES];
 	struct gpio_desc *reset_gpio;
 	struct clk *xclk;
 	u32 clk_freq;
@@ -205,8 +207,8 @@ struct vx5y61_dev {
 	struct v4l2_ctrl_handler ctrl_handler;
 	bool streaming;
 	struct v4l2_mbus_framefmt fmt;
-	const struct vx5y61_mode_info *sensor_modes;
-	const struct vx5y61_mode_info *current_mode;
+	const struct vgxy61_mode_info *sensor_modes;
+	const struct vgxy61_mode_info *current_mode;
 	const int *sensor_rates;
 	struct v4l2_fract frame_interval;
 	bool hflip;
@@ -274,7 +276,7 @@ static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
 	*mult = (804000000U * (*prediv) + freq / 2) / freq;
 }
 
-static bool is_expo_valid_v5661(int frame_length, int long_line_nb,
+static bool is_expo_valid_vgx661(int frame_length, int long_line_nb,
 				int short_line_nb)
 {
 	int min_frame_length = max(1131, long_line_nb) +
@@ -283,7 +285,7 @@ static bool is_expo_valid_v5661(int frame_length, int long_line_nb,
 	return frame_length >= min_frame_length;
 }
 
-static bool is_expo_valid_v5761(int frame_length, int long_line_nb,
+static bool is_expo_valid_vgx761(int frame_length, int long_line_nb,
 				int short_line_nb)
 {
 	int min_frame_length = max(1228, long_line_nb) +
@@ -292,7 +294,7 @@ static bool is_expo_valid_v5761(int frame_length, int long_line_nb,
 	return frame_length >= min_frame_length;
 }
 
-static bool is_expo_valid(struct vx5y61_dev *sensor, int frame_length,
+static bool is_expo_valid(struct vgxy61_dev *sensor, int frame_length,
 			  int long_line_nb, int short_line_nb, int *expo_ms)
 {
 	if (sensor->is_expo_valid(frame_length, long_line_nb, short_line_nb))
@@ -302,24 +304,24 @@ static bool is_expo_valid(struct vx5y61_dev *sensor, int frame_length,
 	return false;
 }
 
-static s32 get_pixel_rate(struct vx5y61_dev *sensor)
+static s32 get_pixel_rate(struct vgxy61_dev *sensor)
 {
 	return div64_u64((u64)sensor->data_rate_in_mbps * sensor->nb_of_lane,
 			 get_bpp_by_code(sensor->fmt.code));
 }
 
-static inline struct vx5y61_dev *to_vx5y61_dev(struct v4l2_subdev *sd)
+static inline struct vgxy61_dev *to_vgxy61_dev(struct v4l2_subdev *sd)
 {
-	return container_of(sd, struct vx5y61_dev, sd);
+	return container_of(sd, struct vgxy61_dev, sd);
 }
 
 static inline struct v4l2_subdev *ctrl_to_sd(struct v4l2_ctrl *ctrl)
 {
-	return &container_of(ctrl->handler, struct vx5y61_dev,
+	return &container_of(ctrl->handler, struct vgxy61_dev,
 		ctrl_handler)->sd;
 }
 
-static int get_chunk_size(struct vx5y61_dev *sensor)
+static int get_chunk_size(struct vgxy61_dev *sensor)
 {
 	int max_write_len = WRITE_MULTIPLE_CHUNK_MAX;
 	struct i2c_adapter *adapter = sensor->i2c_client->adapter;
@@ -332,7 +334,7 @@ static int get_chunk_size(struct vx5y61_dev *sensor)
 	return max(max_write_len, 1);
 }
 
-static int vx5y61_read_reg(struct vx5y61_dev *sensor, u16 reg, u8 *val)
+static int vgxy61_read_reg(struct vgxy61_dev *sensor, u16 reg, u8 *val)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	struct i2c_msg msg[2];
@@ -362,15 +364,15 @@ static int vx5y61_read_reg(struct vx5y61_dev *sensor, u16 reg, u8 *val)
 	return 0;
 }
 
-static int vx5y61_read_reg16(struct vx5y61_dev *sensor, u16 reg, u16 *val)
+static int vgxy61_read_reg16(struct vgxy61_dev *sensor, u16 reg, u16 *val)
 {
 	u8 hi, lo;
 	int ret;
 
-	ret = vx5y61_read_reg(sensor, reg, &lo);
+	ret = vgxy61_read_reg(sensor, reg, &lo);
 	if (ret)
 		return ret;
-	ret = vx5y61_read_reg(sensor, reg + 1, &hi);
+	ret = vgxy61_read_reg(sensor, reg + 1, &hi);
 	if (ret)
 		return ret;
 	*val = ((u16)hi << 8) | (u16)lo;
@@ -378,7 +380,7 @@ static int vx5y61_read_reg16(struct vx5y61_dev *sensor, u16 reg, u16 *val)
 	return 0;
 }
 
-static int vx5y61_write_reg(struct vx5y61_dev *sensor, u16 reg, u8 val)
+static int vgxy61_write_reg(struct vgxy61_dev *sensor, u16 reg, u8 val)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	struct i2c_msg msg;
@@ -404,29 +406,29 @@ static int vx5y61_write_reg(struct vx5y61_dev *sensor, u16 reg, u8 val)
 	return 0;
 }
 
-static int vx5y61_write_reg16(struct vx5y61_dev *sensor, u16 reg, u16 val)
+static int vgxy61_write_reg16(struct vgxy61_dev *sensor, u16 reg, u16 val)
 {
 	int ret;
 
-	ret = vx5y61_write_reg(sensor, reg, val & 0xff);
+	ret = vgxy61_write_reg(sensor, reg, val & 0xff);
 	if (ret)
 		return ret;
 
-	return vx5y61_write_reg(sensor, reg + 1, val >> 8);
+	return vgxy61_write_reg(sensor, reg + 1, val >> 8);
 }
 
-static int vx5y61_write_reg32(struct vx5y61_dev *sensor, u16 reg, u32 val)
+static int vgxy61_write_reg32(struct vgxy61_dev *sensor, u16 reg, u32 val)
 {
 	int ret;
 
-	ret = vx5y61_write_reg16(sensor, reg, val & 0xffff);
+	ret = vgxy61_write_reg16(sensor, reg, val & 0xffff);
 	if (ret)
 		return ret;
 
-	return vx5y61_write_reg16(sensor, reg + 2, val >> 16);
+	return vgxy61_write_reg16(sensor, reg + 2, val >> 16);
 }
 
-static int vx5y61_write_multiple(struct vx5y61_dev *sensor, u16 reg,
+static int vgxy61_write_multiple(struct vgxy61_dev *sensor, u16 reg,
 				 const u8 *data, int len)
 {
 	struct i2c_client *client = sensor->i2c_client;
@@ -457,7 +459,7 @@ static int vx5y61_write_multiple(struct vx5y61_dev *sensor, u16 reg,
 	return 0;
 }
 
-static int vx5y61_write_array(struct vx5y61_dev *sensor, u16 reg, int nb,
+static int vgxy61_write_array(struct vgxy61_dev *sensor, u16 reg, int nb,
 			      const u8 *array)
 {
 	const int chunk_size = get_chunk_size(sensor);
@@ -466,7 +468,7 @@ static int vx5y61_write_array(struct vx5y61_dev *sensor, u16 reg, int nb,
 
 	while (nb) {
 		sz = min(nb, chunk_size);
-		ret = vx5y61_write_multiple(sensor, reg, array, sz);
+		ret = vgxy61_write_multiple(sensor, reg, array, sz);
 		if (ret < 0)
 			return ret;
 		nb -= sz;
@@ -477,7 +479,7 @@ static int vx5y61_write_array(struct vx5y61_dev *sensor, u16 reg, int nb,
 	return 0;
 }
 
-static int vx5y61_wait_state(struct vx5y61_dev *sensor, int state)
+static int vgxy61_wait_state(struct vgxy61_dev *sensor, int state)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	const int loop_delay_ms = 10;
@@ -487,7 +489,7 @@ static int vx5y61_wait_state(struct vx5y61_dev *sensor, int state)
 	u8 st;
 
 	while (--loop_nb) {
-		ret = vx5y61_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
+		ret = vgxy61_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
 		if (ret)
 			break;
 		dev_dbg(&client->dev, "%s: got %d / waiting %d => ret = %d",
@@ -502,7 +504,7 @@ static int vx5y61_wait_state(struct vx5y61_dev *sensor, int state)
 	return ret;
 }
 
-static int vx5y61_poll_reg(struct vx5y61_dev *sensor, u16 reg, u8 poll_val)
+static int vgxy61_poll_reg(struct vgxy61_dev *sensor, u16 reg, u8 poll_val)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	const int loop_delay_ms = 10;
@@ -512,7 +514,7 @@ static int vx5y61_poll_reg(struct vx5y61_dev *sensor, u16 reg, u8 poll_val)
 	int ret;
 
 	while (--loop_nb) {
-		ret = vx5y61_read_reg(sensor, reg, &val);
+		ret = vgxy61_read_reg(sensor, reg, &val);
 		if (ret)
 			return ret;
 		dev_dbg(&client->dev,  "%s: got %d / waiting %d => ret = %d",
@@ -527,7 +529,7 @@ static int vx5y61_poll_reg(struct vx5y61_dev *sensor, u16 reg, u8 poll_val)
 	return ret;
 }
 
-static int vx5y61_check_bw(struct vx5y61_dev *sensor)
+static int vgxy61_check_bw(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	const int sot_cost = 1056;
@@ -539,7 +541,7 @@ static int vx5y61_check_bw(struct vx5y61_dev *sensor)
 	u64 line_rate;
 	int ret;
 
-	ret = vx5y61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
+	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
 	if (ret)
 		return ret;
 
@@ -554,7 +556,7 @@ static int vx5y61_check_bw(struct vx5y61_dev *sensor)
 	return bit_per_line > max_bit_per_line ? -EINVAL : 0;
 }
 
-static int apply_exposure(struct vx5y61_dev *sensor)
+static int apply_exposure(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	u16 line_length;
@@ -567,10 +569,10 @@ static int apply_exposure(struct vx5y61_dev *sensor)
 
 	dev_dbg(&client->dev, "%s request expo %d ms", __func__, expo_ms);
 	/* first read line_length and frame_length */
-	ret = vx5y61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
+	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
 	if (ret)
 		return ret;
-	ret = vx5y61_read_reg16(sensor, DEVICE_FRAME_LENGTH, &frame_length);
+	ret = vgxy61_read_reg16(sensor, DEVICE_FRAME_LENGTH, &frame_length);
 	if (ret)
 		return ret;
 	line_duration_ns = div64_u64((u64)line_length * 1000000000,
@@ -597,10 +599,10 @@ static int apply_exposure(struct vx5y61_dev *sensor)
 	 * applied compute values. We first set expo to zero to avoid forbidden
 	 * parameters couple.
 	 */
-	ret = vx5y61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT, 0);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
+	ret = vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT, 0);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
 				 long_expo_line_nb);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
+	ret |= vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
 				 short_expo_line_nb);
 	if (ret)
 		return ret;
@@ -610,35 +612,35 @@ static int apply_exposure(struct vx5y61_dev *sensor)
 	return 0;
 }
 
-static int set_frame_rate(struct vx5y61_dev *sensor)
+static int set_frame_rate(struct vgxy61_dev *sensor)
 {
 	u16 line_length;
 	u16 frame_length;
 	int ret;
 
-	ret = vx5y61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
+	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
 	if (ret)
 		return ret;
 
 	frame_length = sensor->pclk /
 		       (line_length * sensor->frame_interval.denominator);
 
-	return vx5y61_write_reg16(sensor, DEVICE_FRAME_LENGTH, frame_length);
+	return vgxy61_write_reg16(sensor, DEVICE_FRAME_LENGTH, frame_length);
 }
 
-static int vx5y61_get_regulators(struct vx5y61_dev *sensor)
+static int vgxy61_get_regulators(struct vgxy61_dev *sensor)
 {
 	int i;
 
-	for (i = 0; i < VX5Y61_NUM_SUPPLIES; i++)
-		sensor->supplies[i].supply = vx5y61_supply_name[i];
+	for (i = 0; i < VGXY61_NUM_SUPPLIES; i++)
+		sensor->supplies[i].supply = vgxy61_supply_name[i];
 
 	return devm_regulator_bulk_get(&sensor->i2c_client->dev,
-				       VX5Y61_NUM_SUPPLIES,
+				       VGXY61_NUM_SUPPLIES,
 				       sensor->supplies);
 }
 
-static void vx5y61_apply_reset(struct vx5y61_dev *sensor)
+static void vgxy61_apply_reset(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
 
@@ -651,20 +653,20 @@ static void vx5y61_apply_reset(struct vx5y61_dev *sensor)
 	usleep_range(40000, 100000);
 }
 
-static int vx5y61_try_fmt_internal(struct v4l2_subdev *sd,
+static int vgxy61_try_fmt_internal(struct v4l2_subdev *sd,
 				   struct v4l2_mbus_framefmt *fmt,
-				   const struct vx5y61_mode_info **new_mode)
+				   const struct vgxy61_mode_info **new_mode)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
-	const struct vx5y61_mode_info *mode = sensor->sensor_modes;
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
+	const struct vgxy61_mode_info *mode = sensor->sensor_modes;
 	unsigned int index;
 
 	/* select code */
-	for (index = 0; index < ARRAY_SIZE(vx5y61_supported_codes); index++) {
-		if (vx5y61_supported_codes[index] == fmt->code)
+	for (index = 0; index < ARRAY_SIZE(vgxy61_supported_codes); index++) {
+		if (vgxy61_supported_codes[index] == fmt->code)
 			break;
 	}
-	if (index == ARRAY_SIZE(vx5y61_supported_codes))
+	if (index == ARRAY_SIZE(vgxy61_supported_codes))
 		index = 0;
 
 	/* select size */
@@ -676,7 +678,7 @@ static int vx5y61_try_fmt_internal(struct v4l2_subdev *sd,
 		mode--;
 
 	*new_mode = mode;
-	fmt->code = vx5y61_supported_codes[index];
+	fmt->code = vgxy61_supported_codes[index];
 	fmt->width = mode->width;
 	fmt->height = mode->height;
 	fmt->colorspace = V4L2_COLORSPACE_SRGB;
@@ -685,7 +687,7 @@ static int vx5y61_try_fmt_internal(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vx5y61_stream_enable(struct vx5y61_dev *sensor)
+static int vgxy61_stream_enable(struct vgxy61_dev *sensor)
 {
 	int center_x = sensor->sensor_width / 2;
 	int center_y = sensor->sensor_height / 2;
@@ -694,38 +696,38 @@ static int vx5y61_stream_enable(struct vx5y61_dev *sensor)
 	int height = sensor->current_mode->height * scale;
 	int ret;
 
-	ret = vx5y61_check_bw(sensor);
+	ret = vgxy61_check_bw(sensor);
 	if (ret)
 		return ret;
 
 	/* configure output mode */
-	ret = vx5y61_write_reg(sensor, DEVICE_FORMAT_CTRL,
+	ret = vgxy61_write_reg(sensor, DEVICE_FORMAT_CTRL,
 			       get_bpp_by_code(sensor->fmt.code));
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg(sensor, DEVICE_OIF_ROI0_CTRL,
+	ret = vgxy61_write_reg(sensor, DEVICE_OIF_ROI0_CTRL,
 			       get_data_type_by_code(sensor->fmt.code));
 	if (ret)
 		return ret;
 
 	/* configure size and bin mode */
-	ret = vx5y61_write_reg(sensor, DEVICE_READOUT_CTRL,
+	ret = vgxy61_write_reg(sensor, DEVICE_READOUT_CTRL,
 			       sensor->current_mode->bin_mode);
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg16(sensor, DEVICE_ROI0_START_H,
+	ret = vgxy61_write_reg16(sensor, DEVICE_ROI0_START_H,
 				 center_x - width / 2);
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg16(sensor, DEVICE_ROI0_END_H,
+	ret = vgxy61_write_reg16(sensor, DEVICE_ROI0_END_H,
 				 center_x + width / 2 - 1);
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg16(sensor, DEVICE_ROI0_START_V,
+	ret = vgxy61_write_reg16(sensor, DEVICE_ROI0_START_V,
 				 center_y - height / 2);
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg16(sensor, DEVICE_ROI0_END_V,
+	ret = vgxy61_write_reg16(sensor, DEVICE_ROI0_END_V,
 				 center_y + height / 2 - 1);
 	if (ret)
 		return ret;
@@ -741,43 +743,43 @@ static int vx5y61_stream_enable(struct vx5y61_dev *sensor)
 		return ret;
 
 	/* start streaming */
-	ret = vx5y61_write_reg(sensor, DEVICE_STREAMING, 2);
+	ret = vgxy61_write_reg(sensor, DEVICE_STREAMING, 2);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_poll_reg(sensor, DEVICE_STREAMING, 0);
+	ret = vgxy61_poll_reg(sensor, DEVICE_STREAMING, 0);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_wait_state(sensor, SENSOR_STREAMING);
+	ret = vgxy61_wait_state(sensor, SENSOR_STREAMING);
 	if (ret)
 		return ret;
 
 	return 0;
 }
 
-static int vx5y61_stream_disable(struct vx5y61_dev *sensor)
+static int vgxy61_stream_disable(struct vgxy61_dev *sensor)
 {
 	int ret;
 
-	ret = vx5y61_write_reg(sensor, DEVICE_STREAMING, 1);
+	ret = vgxy61_write_reg(sensor, DEVICE_STREAMING, 1);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_poll_reg(sensor, DEVICE_STREAMING, 0);
+	ret = vgxy61_poll_reg(sensor, DEVICE_STREAMING, 0);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_wait_state(sensor, SENSOR_SW_STBY);
+	ret = vgxy61_wait_state(sensor, SENSOR_SW_STBY);
 	if (ret)
 		return ret;
 
 	return 0;
 }
 
-static int vx5y61_s_stream(struct v4l2_subdev *sd, int enable)
+static int vgxy61_s_stream(struct v4l2_subdev *sd, int enable)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
 	int ret = 0;
 
@@ -787,8 +789,8 @@ static int vx5y61_s_stream(struct v4l2_subdev *sd, int enable)
 	if (sensor->streaming == enable)
 		goto out;
 
-	ret = enable ? vx5y61_stream_enable(sensor) :
-		       vx5y61_stream_disable(sensor);
+	ret = enable ? vgxy61_stream_enable(sensor) :
+		       vgxy61_stream_disable(sensor);
 	if (!ret)
 		sensor->streaming = enable;
 
@@ -800,10 +802,10 @@ out:
 	return ret;
 }
 
-static int vx5y61_g_frame_interval(struct v4l2_subdev *sd,
+static int vgxy61_g_frame_interval(struct v4l2_subdev *sd,
 				   struct v4l2_subdev_frame_interval *fi)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 
 	mutex_lock(&sensor->lock);
 	fi->interval = sensor->frame_interval;
@@ -812,10 +814,10 @@ static int vx5y61_g_frame_interval(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vx5y61_s_frame_interval(struct v4l2_subdev *sd,
+static int vgxy61_s_frame_interval(struct v4l2_subdev *sd,
 				   struct v4l2_subdev_frame_interval *fi)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
 	u64 req_int, err, min_err = ~0ULL;
 	u64 test_int;
@@ -860,27 +862,27 @@ out:
 	return ret;
 }
 
-static int vx5y61_enum_mbus_code(struct v4l2_subdev *sd,
+static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
 				 struct v4l2_subdev_pad_config *cfg,
 				 struct v4l2_subdev_mbus_code_enum *code)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
 
 	dev_dbg(&client->dev, "%s probe index %d", __func__, code->index);
-	if (code->index >= ARRAY_SIZE(vx5y61_supported_codes))
+	if (code->index >= ARRAY_SIZE(vgxy61_supported_codes))
 		return -EINVAL;
 
-	code->code = vx5y61_supported_codes[code->index];
+	code->code = vgxy61_supported_codes[code->index];
 
 	return 0;
 }
 
-static int vx5y61_get_fmt(struct v4l2_subdev *sd,
+static int vgxy61_get_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_pad_config *cfg,
 			  struct v4l2_subdev_format *format)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
 	struct v4l2_mbus_framefmt *fmt;
 
@@ -903,13 +905,13 @@ static int vx5y61_get_fmt(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vx5y61_set_fmt(struct v4l2_subdev *sd,
+static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_pad_config *cfg,
 			  struct v4l2_subdev_format *format)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
-	const struct vx5y61_mode_info *new_mode;
+	const struct vgxy61_mode_info *new_mode;
 	struct v4l2_mbus_framefmt *fmt;
 	int ret;
 
@@ -927,7 +929,7 @@ static int vx5y61_set_fmt(struct v4l2_subdev *sd,
 	}
 
 	/* find best format */
-	ret = vx5y61_try_fmt_internal(sd, &format->format, &new_mode);
+	ret = vgxy61_try_fmt_internal(sd, &format->format, &new_mode);
 	if (ret)
 		goto out;
 
@@ -945,9 +947,9 @@ out:
 	return ret;
 }
 
-static int vx5y61_cal_nb_modes(const struct vx5y61_mode_info *modes)
+static int vgxy61_cal_nb_modes(const struct vgxy61_mode_info *modes)
 {
-	const struct vx5y61_mode_info *curr = modes;
+	const struct vgxy61_mode_info *curr = modes;
 	int nb_modes = 0;
 
 	while ((curr++)->width)
@@ -956,13 +958,13 @@ static int vx5y61_cal_nb_modes(const struct vx5y61_mode_info *modes)
 	return nb_modes;
 }
 
-static int vx5y61_enum_frame_size(struct v4l2_subdev *sd,
+static int vgxy61_enum_frame_size(struct v4l2_subdev *sd,
 				  struct v4l2_subdev_pad_config *cfg,
 				  struct v4l2_subdev_frame_size_enum *fse)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct i2c_client *client = sensor->i2c_client;
-	int nb_modes = vx5y61_cal_nb_modes(sensor->sensor_modes);
+	int nb_modes = vgxy61_cal_nb_modes(sensor->sensor_modes);
 
 	dev_dbg(&client->dev, "%s for index %d", __func__, fse->index);
 	if (fse->pad != 0)
@@ -978,7 +980,7 @@ static int vx5y61_enum_frame_size(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vx5y61_cal_nb_rates(const int *rates)
+static int vgxy61_cal_nb_rates(const int *rates)
 {
 	int nb_rates = 0;
 
@@ -988,14 +990,14 @@ static int vx5y61_cal_nb_rates(const int *rates)
 	return nb_rates;
 }
 
-static int vx5y61_enum_frame_interval(struct v4l2_subdev *sd,
+static int vgxy61_enum_frame_interval(struct v4l2_subdev *sd,
 				      struct v4l2_subdev_pad_config *cfg,
 				      struct v4l2_subdev_frame_interval_enum
 				      *fie)
 {
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
-	const struct vx5y61_mode_info *mode = sensor->sensor_modes;
-	int nb_rates = vx5y61_cal_nb_rates(sensor->sensor_rates);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
+	const struct vgxy61_mode_info *mode = sensor->sensor_modes;
+	int nb_rates = vgxy61_cal_nb_rates(sensor->sensor_rates);
 
 	if (fie->pad != 0)
 		return -EINVAL;
@@ -1014,7 +1016,7 @@ static int vx5y61_enum_frame_interval(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vx5y61_update_gains(struct vx5y61_dev *sensor, u32 target)
+static int vgxy61_update_gains(struct vgxy61_dev *sensor, u32 target)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	unsigned int idx;
@@ -1034,10 +1036,10 @@ static int vx5y61_update_gains(struct vx5y61_dev *sensor, u32 target)
 		       analog_gains[idx];
 
 	/* applied gains */
-	ret = vx5y61_write_reg(sensor, DEVICE_ANALOG_GAIN, idx);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_LONG,
+	ret = vgxy61_write_reg(sensor, DEVICE_ANALOG_GAIN, idx);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_LONG,
 				  digital_gain);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_SHORT,
+	ret |= vgxy61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_SHORT,
 				  digital_gain);
 
 	dev_dbg(&client->dev, "Target gain  is 0x%04x", target);
@@ -1049,7 +1051,7 @@ static int vx5y61_update_gains(struct vx5y61_dev *sensor, u32 target)
 	return 0;
 }
 
-static int vx5y61_update_patgen(struct vx5y61_dev *sensor, u32 index)
+static int vgxy61_update_patgen(struct vgxy61_dev *sensor, u32 index)
 {
 	u32 pattern = index <= 3 ? index : index + 12;
 	u32 reg;
@@ -1057,32 +1059,32 @@ static int vx5y61_update_patgen(struct vx5y61_dev *sensor, u32 index)
 	reg = (pattern << 18) | (pattern << 4);
 	if (index)
 		reg |= (1 << 16) | 1;
-	return vx5y61_write_reg32(sensor, DEVICE_PATGEN_CTRL, reg);
+	return vgxy61_write_reg32(sensor, DEVICE_PATGEN_CTRL, reg);
 }
 
-static int vx5y61_update_hdr(struct vx5y61_dev *sensor, u32 index)
+static int vgxy61_update_hdr(struct vgxy61_dev *sensor, u32 index)
 {
 	const u8 index2reg[] = {0x0, 0x1, 0x2, 0x4, 0xa, 0xb};
 
-	return vx5y61_write_reg(sensor, DEVICE_HDR_CTRL, index2reg[index]);
+	return vgxy61_write_reg(sensor, DEVICE_HDR_CTRL, index2reg[index]);
 }
 
-static int vx5y61_update_gpiox_strobe_mode(struct vx5y61_dev *sensor, u32 mode,
+static int vgxy61_update_gpiox_strobe_mode(struct vgxy61_dev *sensor, u32 mode,
 					   int idx)
 {
 	u16 reg;
 	int ret;
 
-	ret = vx5y61_read_reg16(sensor, DEVICE_SIGNALS_CTRL, &reg);
+	ret = vgxy61_read_reg16(sensor, DEVICE_SIGNALS_CTRL, &reg);
 	if (ret)
 		return ret;
 	reg &= ~(0xf << (idx * 4));
 	reg |= mode << (idx * 4);
 
-	return vx5y61_write_reg16(sensor, DEVICE_SIGNALS_CTRL, reg);
+	return vgxy61_write_reg16(sensor, DEVICE_SIGNALS_CTRL, reg);
 }
 
-static int vx5y61_update_gpios_strobe_polarity(struct vx5y61_dev *sensor,
+static int vgxy61_update_gpios_strobe_polarity(struct vgxy61_dev *sensor,
 					       int polarity)
 {
 	int ret = 0;
@@ -1090,16 +1092,16 @@ static int vx5y61_update_gpios_strobe_polarity(struct vx5y61_dev *sensor,
 	if (sensor->streaming)
 		return -EBUSY;
 
-	ret |= vx5y61_write_reg(sensor, DEVICE_GPIO_0_CTRL, polarity << 1);
-	ret |= vx5y61_write_reg(sensor, DEVICE_GPIO_1_CTRL, polarity << 1);
-	ret |= vx5y61_write_reg(sensor, DEVICE_GPIO_2_CTRL, polarity << 1);
-	ret |= vx5y61_write_reg(sensor, DEVICE_GPIO_3_CTRL, polarity << 1);
-	ret |= vx5y61_write_reg(sensor, DEVICE_SIGNALS_POLARITY_CTRL, polarity);
+	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_0_CTRL, polarity << 1);
+	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_1_CTRL, polarity << 1);
+	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_2_CTRL, polarity << 1);
+	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_3_CTRL, polarity << 1);
+	ret |= vgxy61_write_reg(sensor, DEVICE_SIGNALS_POLARITY_CTRL, polarity);
 
 	return ret;
 }
 
-static int vx5y61_set_exposure(struct vx5y61_dev *sensor, int expo_ms)
+static int vgxy61_set_exposure(struct vgxy61_dev *sensor, int expo_ms)
 {
 	sensor->expo_ms = expo_ms;
 	if (sensor->streaming)
@@ -1108,19 +1110,19 @@ static int vx5y61_set_exposure(struct vx5y61_dev *sensor, int expo_ms)
 	return 0;
 }
 
-static int vx5y61_s_ctrl(struct v4l2_ctrl *ctrl)
+static int vgxy61_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	int ret;
 
 	switch (ctrl->id) {
 	case V4L2_CID_EXPOSURE:
-		ret = vx5y61_set_exposure(sensor, ctrl->val);
+		ret = vgxy61_set_exposure(sensor, ctrl->val);
 		ctrl->val = sensor->expo_ms;
 		break;
 	case V4L2_CID_GAIN:
-		ret = vx5y61_update_gains(sensor, ctrl->val);
+		ret = vgxy61_update_gains(sensor, ctrl->val);
 		break;
 	case V4L2_CID_VFLIP:
 	case V4L2_CID_HFLIP:
@@ -1132,43 +1134,43 @@ static int vx5y61_s_ctrl(struct v4l2_ctrl *ctrl)
 			sensor->vflip = ctrl->val;
 		if (ctrl->id == V4L2_CID_HFLIP)
 			sensor->hflip = ctrl->val;
-		ret = vx5y61_write_reg(sensor, DEVICE_ORIENTATION,
+		ret = vgxy61_write_reg(sensor, DEVICE_ORIENTATION,
 				       sensor->hflip | (sensor->vflip << 1));
 		break;
 	case V4L2_CID_PWL:
-		ret = vx5y61_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
+		ret = vgxy61_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
 				       ctrl->val);
 		break;
 	case V4L2_CID_TEST_PATTERN:
-		ret = vx5y61_update_patgen(sensor, ctrl->val);
+		ret = vgxy61_update_patgen(sensor, ctrl->val);
 		break;
 	case V4L2_CID_HDR:
-		ret = vx5y61_update_hdr(sensor, ctrl->val);
+		ret = vgxy61_update_hdr(sensor, ctrl->val);
 		break;
 	case V4L2_CID_GPIO0_MODE:
 	case V4L2_CID_GPIO1_MODE:
 	case V4L2_CID_GPIO2_MODE:
 	case V4L2_CID_GPIO3_MODE:
-		ret = vx5y61_update_gpiox_strobe_mode(sensor, ctrl->val,
+		ret = vgxy61_update_gpiox_strobe_mode(sensor, ctrl->val,
 			ctrl->id - V4L2_CID_GPIO0_MODE);
 		break;
 	case V4L2_CID_GPIOS_POLARITY:
-		ret = vx5y61_update_gpios_strobe_polarity(sensor, ctrl->val);
+		ret = vgxy61_update_gpios_strobe_polarity(sensor, ctrl->val);
 		break;
 	case V4L2_CID_GPIOS_STROBE_LONG_START_DELAY:
-		ret = vx5y61_write_reg(sensor, DEVICE_STROBE_LONG_START_DELAY,
+		ret = vgxy61_write_reg(sensor, DEVICE_STROBE_LONG_START_DELAY,
 				       ctrl->val);
 		break;
 	case V4L2_CID_GPIOS_STROBE_LONG_END_DELAY:
-		ret = vx5y61_write_reg(sensor, DEVICE_STROBE_LONG_END_DELAY,
+		ret = vgxy61_write_reg(sensor, DEVICE_STROBE_LONG_END_DELAY,
 				       ctrl->val);
 		break;
 	case V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY:
-		ret = vx5y61_write_reg(sensor, DEVICE_STROBE_SHORT_START_DELAY,
+		ret = vgxy61_write_reg(sensor, DEVICE_STROBE_SHORT_START_DELAY,
 				       ctrl->val);
 		break;
 	case V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY:
-		ret = vx5y61_write_reg(sensor, DEVICE_STROBE_SHORT_END_DELAY,
+		ret = vgxy61_write_reg(sensor, DEVICE_STROBE_SHORT_END_DELAY,
 				       ctrl->val);
 		break;
 	default:
@@ -1179,10 +1181,10 @@ static int vx5y61_s_ctrl(struct v4l2_ctrl *ctrl)
 	return ret;
 }
 
-static int vx5y61_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
+static int vgxy61_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	int ret;
 
 	switch (ctrl->id) {
@@ -1197,13 +1199,13 @@ static int vx5y61_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 	return ret;
 }
 
-static const struct v4l2_ctrl_ops vx5y61_ctrl_ops = {
-	.g_volatile_ctrl = vx5y61_g_volatile_ctrl,
-	.s_ctrl = vx5y61_s_ctrl,
+static const struct v4l2_ctrl_ops vgxy61_ctrl_ops = {
+	.g_volatile_ctrl = vgxy61_g_volatile_ctrl,
+	.s_ctrl = vgxy61_s_ctrl,
 };
 
-static const struct v4l2_ctrl_config vx5y61_pwl_ctrl = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_pwl_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_PWL,
 	.name		= "compression enable",
 	.type		= V4L2_CTRL_TYPE_BOOLEAN,
@@ -1214,55 +1216,55 @@ static const struct v4l2_ctrl_config vx5y61_pwl_ctrl = {
 	.flags		= 0,
 };
 
-static const struct v4l2_ctrl_config vx5y61_hdr_ctrl = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_hdr_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_HDR,
 	.name		= "hdr modes",
 	.type		= V4L2_CTRL_TYPE_MENU,
 	.min		= 0,
-	.max		= ARRAY_SIZE(vx5y61_hdr_modes) - 1,
+	.max		= ARRAY_SIZE(vgxy61_hdr_modes) - 1,
 	.def		= 1,
-	.qmenu		= vx5y61_hdr_modes,
+	.qmenu		= vgxy61_hdr_modes,
 };
 
-static const struct v4l2_ctrl_config vx5y61_gpio0_ctrl = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_gpio0_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO0_MODE,
 	.name		= "gpio0 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
-	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
-	.qmenu		= vx5y61_gpios_modes,
+	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
+	.qmenu		= vgxy61_gpios_modes,
 };
 
-static const struct v4l2_ctrl_config vx5y61_gpio1_ctrl = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_gpio1_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO1_MODE,
 	.name		= "gpio1 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
-	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
-	.qmenu		= vx5y61_gpios_modes,
+	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
+	.qmenu		= vgxy61_gpios_modes,
 };
 
-static const struct v4l2_ctrl_config vx5y61_gpio2_ctrl = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_gpio2_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO2_MODE,
 	.name		= "gpio2 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
-	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
-	.qmenu		= vx5y61_gpios_modes,
+	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
+	.qmenu		= vgxy61_gpios_modes,
 };
 
-static const struct v4l2_ctrl_config vx5y61_gpio3_ctrl = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_gpio3_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO3_MODE,
 	.name		= "gpio3 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
-	.max		= ARRAY_SIZE(vx5y61_gpios_modes) - 1,
-	.qmenu		= vx5y61_gpios_modes,
+	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
+	.qmenu		= vgxy61_gpios_modes,
 };
 
-static const struct v4l2_ctrl_config vx5y61_strobe_pol = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_strobe_pol = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_POLARITY,
 	.name		= "gpios polarity",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
@@ -1273,8 +1275,8 @@ static const struct v4l2_ctrl_config vx5y61_strobe_pol = {
 	.flags		= 0,
 };
 
-static const struct v4l2_ctrl_config vx5y61_strobe_long_start_delay = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_strobe_long_start_delay = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_LONG_START_DELAY,
 	.name		= "delay in line for start of long strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
@@ -1285,8 +1287,8 @@ static const struct v4l2_ctrl_config vx5y61_strobe_long_start_delay = {
 	.flags		= 0,
 };
 
-static const struct v4l2_ctrl_config vx5y61_strobe_long_end_delay = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_strobe_long_end_delay = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_LONG_END_DELAY,
 	.name		= "delay in line for end of long strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
@@ -1297,8 +1299,8 @@ static const struct v4l2_ctrl_config vx5y61_strobe_long_end_delay = {
 	.flags		= 0,
 };
 
-static const struct v4l2_ctrl_config vx5y61_strobe_short_start_delay = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_strobe_short_start_delay = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY,
 	.name		= "delay in line for start of short strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
@@ -1309,8 +1311,8 @@ static const struct v4l2_ctrl_config vx5y61_strobe_short_start_delay = {
 	.flags		= 0,
 };
 
-static const struct v4l2_ctrl_config vx5y61_strobe_short_end_delay = {
-	.ops		= &vx5y61_ctrl_ops,
+static const struct v4l2_ctrl_config vgxy61_strobe_short_end_delay = {
+	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY,
 	.name		= "delay in line for end of short strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
@@ -1321,9 +1323,9 @@ static const struct v4l2_ctrl_config vx5y61_strobe_short_end_delay = {
 	.flags		= 0,
 };
 
-static int vx5y61_init_controls(struct vx5y61_dev *sensor)
+static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 {
-	const struct v4l2_ctrl_ops *ops = &vx5y61_ctrl_ops;
+	const struct v4l2_ctrl_ops *ops = &vgxy61_ctrl_ops;
 	struct v4l2_ctrl_handler *hdl = &sensor->ctrl_handler;
 	struct v4l2_ctrl *ctrl;
 	int ret;
@@ -1339,13 +1341,13 @@ static int vx5y61_init_controls(struct vx5y61_dev *sensor)
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1, 0);
 	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
 	/* add V4L2_CID_PWL */
-	v4l2_ctrl_new_custom(hdl, &vx5y61_pwl_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_pwl_ctrl, NULL);
 	/* add pattern generator */
 	v4l2_ctrl_new_std_menu_items(hdl, ops, V4L2_CID_TEST_PATTERN,
-				     ARRAY_SIZE(vx5y61_test_pattern_menu) - 1,
-				     0, 0, vx5y61_test_pattern_menu);
+				     ARRAY_SIZE(vgxy61_test_pattern_menu) - 1,
+				     0, 0, vgxy61_test_pattern_menu);
 	/* add V4L2_CID_HDR */
-	v4l2_ctrl_new_custom(hdl, &vx5y61_hdr_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_hdr_ctrl, NULL);
 	/* add V4L2_CID_PIXEL_RATE */
 	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 				 get_pixel_rate(sensor));
@@ -1354,15 +1356,15 @@ static int vx5y61_init_controls(struct vx5y61_dev *sensor)
 				      ARRAY_SIZE(link_freq) - 1, 0, link_freq);
 	ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	/* gpios stuff */
-	v4l2_ctrl_new_custom(hdl, &vx5y61_gpio0_ctrl, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_gpio1_ctrl, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_gpio2_ctrl, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_gpio3_ctrl, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_strobe_pol, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_strobe_long_start_delay, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_strobe_long_end_delay, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_strobe_short_start_delay, NULL);
-	v4l2_ctrl_new_custom(hdl, &vx5y61_strobe_short_end_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_gpio0_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_gpio1_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_gpio2_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_gpio3_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_pol, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_long_start_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_long_end_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_short_start_delay, NULL);
+	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_short_end_delay, NULL);
 
 	if (hdl->error) {
 		ret = hdl->error;
@@ -1377,30 +1379,30 @@ free_ctrls:
 	return ret;
 }
 
-static const struct v4l2_subdev_core_ops vx5y61_core_ops = {
+static const struct v4l2_subdev_core_ops vgxy61_core_ops = {
 };
 
-static const struct v4l2_subdev_video_ops vx5y61_video_ops = {
-	.s_stream = vx5y61_s_stream,
-	.g_frame_interval = vx5y61_g_frame_interval,
-	.s_frame_interval = vx5y61_s_frame_interval,
+static const struct v4l2_subdev_video_ops vgxy61_video_ops = {
+	.s_stream = vgxy61_s_stream,
+	.g_frame_interval = vgxy61_g_frame_interval,
+	.s_frame_interval = vgxy61_s_frame_interval,
 };
 
-static const struct v4l2_subdev_pad_ops vx5y61_pad_ops = {
-	.enum_mbus_code = vx5y61_enum_mbus_code,
-	.get_fmt = vx5y61_get_fmt,
-	.set_fmt = vx5y61_set_fmt,
-	.enum_frame_size = vx5y61_enum_frame_size,
-	.enum_frame_interval = vx5y61_enum_frame_interval,
+static const struct v4l2_subdev_pad_ops vgxy61_pad_ops = {
+	.enum_mbus_code = vgxy61_enum_mbus_code,
+	.get_fmt = vgxy61_get_fmt,
+	.set_fmt = vgxy61_set_fmt,
+	.enum_frame_size = vgxy61_enum_frame_size,
+	.enum_frame_interval = vgxy61_enum_frame_interval,
 };
 
-static const struct v4l2_subdev_ops vx5y61_subdev_ops = {
-	.core = &vx5y61_core_ops,
-	.video = &vx5y61_video_ops,
-	.pad = &vx5y61_pad_ops,
+static const struct v4l2_subdev_ops vgxy61_subdev_ops = {
+	.core = &vgxy61_core_ops,
+	.video = &vgxy61_video_ops,
+	.pad = &vgxy61_pad_ops,
 };
 
-static int vx5y61_tx_from_ep(struct vx5y61_dev *sensor,
+static int vgxy61_tx_from_ep(struct vgxy61_dev *sensor,
 			     struct fwnode_handle *endpoint)
 {
 	struct i2c_client *client = sensor->i2c_client;
@@ -1479,7 +1481,7 @@ error_alloc:
 	return -EINVAL;
 }
 
-static int vx5y61_configure(struct vx5y61_dev *sensor)
+static int vgxy61_configure(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	unsigned int prediv;
@@ -1488,44 +1490,44 @@ static int vx5y61_configure(struct vx5y61_dev *sensor)
 
 	compute_pll_parameters_by_freq(sensor->clk_freq, &prediv, &mult);
 	/* configure clocks */
-	ret = vx5y61_write_reg32(sensor, DEVICE_EXT_CLOCK, sensor->clk_freq);
+	ret = vgxy61_write_reg32(sensor, DEVICE_EXT_CLOCK, sensor->clk_freq);
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, prediv);
+	ret = vgxy61_write_reg(sensor, DEVICE_CLK_PLL_PREDIV, prediv);
 	if (ret)
 		return ret;
-	ret = vx5y61_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, mult);
+	ret = vgxy61_write_reg(sensor, DEVICE_CLK_SYS_PLL_MULT, mult);
 	if (ret)
 		return ret;
 	/* configure interface */
-	ret = vx5y61_write_reg16(sensor, DEVICE_OIF_CTRL, sensor->oif_ctrl);
+	ret = vgxy61_write_reg16(sensor, DEVICE_OIF_CTRL, sensor->oif_ctrl);
 	if (ret)
 		return ret;
 	/* enable pwm compression */
-	ret = vx5y61_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL, 1);
+	ret = vgxy61_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL, 1);
 	if (ret)
 		return ret;
 	/* and hdr linearize mode */
-	ret = vx5y61_write_reg(sensor, DEVICE_HDR_CTRL, 1);
+	ret = vgxy61_write_reg(sensor, DEVICE_HDR_CTRL, 1);
 	if (ret)
 		return ret;
 	/* disable asil lines */
-	ret = vx5y61_write_reg(sensor, DEVICE_BYPASS_CTRL, 4);
+	ret = vgxy61_write_reg(sensor, DEVICE_BYPASS_CTRL, 4);
 	if (ret)
 		return ret;
 	/* gpios default to disabled mode */
-	ret = vx5y61_write_reg16(sensor, DEVICE_SIGNALS_CTRL, 0);
+	ret = vgxy61_write_reg16(sensor, DEVICE_SIGNALS_CTRL, 0);
 	if (ret)
 		return ret;
 	/* set pattern generator solid to middle value */
-	ret = vx5y61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GR, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_R, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_B, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GB, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GR, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_R, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_B, 0x800);
-	ret |= vx5y61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GB, 0x800);
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GR, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_R, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_B, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GB, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GR, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_R, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_B, 0x800);
+	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GB, 0x800);
 
 	sensor->data_rate_in_mbps = (mult * sensor->clk_freq) / prediv;
 	sensor->pclk = (sensor->data_rate_in_mbps * 2) / 10;
@@ -1537,26 +1539,26 @@ static int vx5y61_configure(struct vx5y61_dev *sensor)
 	return 0;
 }
 
-static int vx5y61_patch(struct vx5y61_dev *sensor)
+static int vgxy61_patch(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	u16 patch;
 	int ret;
 
-	ret = vx5y61_write_array(sensor, 0x2000, sizeof(array_0x2000),
+	ret = vgxy61_write_array(sensor, 0x2000, sizeof(array_0x2000),
 				 array_0x2000);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_write_reg(sensor, DEVICE_STBY, 0x10);
+	ret = vgxy61_write_reg(sensor, DEVICE_STBY, 0x10);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_poll_reg(sensor, DEVICE_STBY, 0);
+	ret = vgxy61_poll_reg(sensor, DEVICE_STBY, 0);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_read_reg16(sensor, DEVICE_FWPATCH_REVISION, &patch);
+	ret = vgxy61_read_reg16(sensor, DEVICE_FWPATCH_REVISION, &patch);
 	if (ret)
 		return ret;
 	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) +
@@ -1572,46 +1574,46 @@ static int vx5y61_patch(struct vx5y61_dev *sensor)
 	return 0;
 }
 
-static int vx5y61_detect(struct vx5y61_dev *sensor)
+static int vgxy61_detect(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
 	u16 id = 0;
 	int ret;
 	u8 st;
 
-	ret = vx5y61_read_reg16(sensor, DEVICE_MODEL_ID_REG, &id);
+	ret = vgxy61_read_reg16(sensor, DEVICE_MODEL_ID_REG, &id);
 	if (ret)
 		return ret;
-	if (id != V5761_MODEL_ID && id != V5661_MODEL_ID) {
-		dev_warn(&client->dev, "bad sensor ID expected %x or %x got %x",
-			 V5761_MODEL_ID, V5661_MODEL_ID, id);
+	if (id != VG5661_MODEL_ID && id != VG6661_MODEL_ID  &&
+	    id != VG5761_MODEL_ID && id != VG6761_MODEL_ID) {
+		dev_warn(&client->dev, "Unsupported sensor id %x", id);
 		return -ENODEV;
 	}
 	dev_dbg(&client->dev, "detected sensor id = 0x%04x", id);
 
-	if (id == V5761_MODEL_ID) {
-		sensor->sensor_width = V5761_WIDTH;
-		sensor->sensor_height = V5761_HEIGHT;
-		sensor->sensor_modes = v5761_mode_data;
-		sensor->current_mode = &v5761_mode_data[V5761_DEFAULT_MODE];
-		sensor->is_expo_valid = is_expo_valid_v5761;
-		sensor->sensor_rates = v5761_sensor_frame_rates;
-	} else if (id == V5661_MODEL_ID) {
-		sensor->sensor_width = V5661_WIDTH;
-		sensor->sensor_height = V5661_HEIGHT;
-		sensor->sensor_modes = v5661_mode_data;
-		sensor->current_mode = &v5661_mode_data[V5661_DEFAULT_MODE];
-		sensor->is_expo_valid = is_expo_valid_v5661;
-		sensor->sensor_rates = v5661_sensor_frame_rates;
+	if (id == VG5761_MODEL_ID || id == VG6761_MODEL_ID) {
+		sensor->sensor_width = VGX761_WIDTH;
+		sensor->sensor_height = VGX761_HEIGHT;
+		sensor->sensor_modes = vgx761_mode_data;
+		sensor->current_mode = &vgx761_mode_data[VGX761_DEFAULT_MODE];
+		sensor->is_expo_valid = is_expo_valid_vgx761;
+		sensor->sensor_rates = vgx761_sensor_frame_rates;
+	} else if (id == VG5661_MODEL_ID || id == VG6661_MODEL_ID) {
+		sensor->sensor_width = VGX661_WIDTH;
+		sensor->sensor_height = VGX661_HEIGHT;
+		sensor->sensor_modes = vgx661_mode_data;
+		sensor->current_mode = &vgx661_mode_data[VGX661_DEFAULT_MODE];
+		sensor->is_expo_valid = is_expo_valid_vgx661;
+		sensor->sensor_rates = vgx661_sensor_frame_rates;
 	} else {
 		BUG();
 	}
 
-	ret = vx5y61_wait_state(sensor, SENSOR_SW_STBY);
+	ret = vgxy61_wait_state(sensor, SENSOR_SW_STBY);
 	if (ret)
 		return ret;
 
-	ret = vx5y61_read_reg(sensor, DEVICE_NVM, &st);
+	ret = vgxy61_read_reg(sensor, DEVICE_NVM, &st);
 	if (ret)
 		return ret;
 	if (st != SENSOR_NVM_OK)
@@ -1620,11 +1622,11 @@ static int vx5y61_detect(struct vx5y61_dev *sensor)
 	return 0;
 }
 
-static int vx5y61_probe(struct i2c_client *client)
+static int vgxy61_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct fwnode_handle *endpoint;
-	struct vx5y61_dev *sensor;
+	struct vgxy61_dev *sensor;
 	int ret;
 
 	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
@@ -1647,7 +1649,7 @@ static int vx5y61_probe(struct i2c_client *client)
 		return -EINVAL;
 	}
 
-	ret = vx5y61_tx_from_ep(sensor, endpoint);
+	ret = vgxy61_tx_from_ep(sensor, endpoint);
 	fwnode_handle_put(endpoint);
 	if (ret) {
 		dev_err(dev, "Failed to parse endpoint %d\n", ret);
@@ -1666,7 +1668,7 @@ static int vx5y61_probe(struct i2c_client *client)
 		return -EINVAL;
 	}
 
-	v4l2_i2c_subdev_init(&sensor->sd, client, &vx5y61_subdev_ops);
+	v4l2_i2c_subdev_init(&sensor->sd, client, &vgxy61_subdev_ops);
 	sensor->sd.flags = V4L2_SUBDEV_FL_HAS_DEVNODE;
 	sensor->pad.flags = MEDIA_PAD_FL_SOURCE;
 	sensor->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
@@ -1681,13 +1683,13 @@ static int vx5y61_probe(struct i2c_client *client)
 	sensor->reset_gpio = devm_gpiod_get_optional(dev, "reset",
 						     GPIOD_OUT_HIGH);
 
-	ret = vx5y61_get_regulators(sensor);
+	ret = vgxy61_get_regulators(sensor);
 	if (ret) {
 		dev_err(&client->dev, "failed to get regulators %d", ret);
 		goto entity_cleanup;
 	}
 
-	ret = regulator_bulk_enable(VX5Y61_NUM_SUPPLIES, sensor->supplies);
+	ret = regulator_bulk_enable(VGXY61_NUM_SUPPLIES, sensor->supplies);
 	if (ret) {
 		dev_err(&client->dev, "failed to enable regulators %d", ret);
 		goto entity_cleanup;
@@ -1703,9 +1705,9 @@ static int vx5y61_probe(struct i2c_client *client)
 
 	/* apply reset sequence */
 	if (sensor->reset_gpio)
-		vx5y61_apply_reset(sensor);
+		vgxy61_apply_reset(sensor);
 
-	ret = vx5y61_detect(sensor);
+	ret = vgxy61_detect(sensor);
 	if (ret) {
 		dev_err(&client->dev, "sensor detect failed %d", ret);
 		goto disable_clock;
@@ -1713,19 +1715,19 @@ static int vx5y61_probe(struct i2c_client *client)
 	sensor->fmt.width = sensor->current_mode->width;
 	sensor->fmt.height = sensor->current_mode->height;
 
-	ret = vx5y61_patch(sensor);
+	ret = vgxy61_patch(sensor);
 	if (ret) {
 		dev_err(&client->dev, "sensor patch failed %d", ret);
 		goto disable_clock;
 	}
 
-	ret = vx5y61_configure(sensor);
+	ret = vgxy61_configure(sensor);
 	if (ret) {
 		dev_err(&client->dev, "sensor configuration failed %d", ret);
 		goto disable_clock;
 	}
 
-	ret = vx5y61_init_controls(sensor);
+	ret = vgxy61_init_controls(sensor);
 	if (ret) {
 		dev_err(&client->dev, "controls initialization failed %d", ret);
 		goto disable_clock;
@@ -1737,7 +1739,7 @@ static int vx5y61_probe(struct i2c_client *client)
 		goto disable_clock;
 	}
 
-	dev_info(&client->dev, "vx5y61 probe successfully");
+	dev_info(&client->dev, "vgxy61 probe successfully");
 
 	return 0;
 
@@ -1749,10 +1751,10 @@ entity_cleanup:
 	return ret;
 }
 
-static int vx5y61_remove(struct i2c_client *client)
+static int vgxy61_remove(struct i2c_client *client)
 {
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
-	struct vx5y61_dev *sensor = to_vx5y61_dev(sd);
+	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 
 	v4l2_async_unregister_subdev(&sensor->sd);
 	clk_disable_unprepare(sensor->xclk);
@@ -1762,23 +1764,23 @@ static int vx5y61_remove(struct i2c_client *client)
 	return 0;
 }
 
-static const struct of_device_id vx5y61_dt_ids[] = {
-	{ .compatible = "st,st-vx5y61" },
+static const struct of_device_id vgxy61_dt_ids[] = {
+	{ .compatible = "st,st-vgxy61" },
 	{ /* sentinel */ }
 };
-MODULE_DEVICE_TABLE(of, vx5y61_dt_ids);
+MODULE_DEVICE_TABLE(of, vgxy61_dt_ids);
 
-static struct i2c_driver vx5y61_i2c_driver = {
+static struct i2c_driver vgxy61_i2c_driver = {
 	.driver = {
-		.name  = "st-vx5y61",
-		.of_match_table = vx5y61_dt_ids,
+		.name  = "st-vgxy61",
+		.of_match_table = vgxy61_dt_ids,
 	},
-	.probe_new = vx5y61_probe,
-	.remove = vx5y61_remove,
+	.probe_new = vgxy61_probe,
+	.remove = vgxy61_remove,
 };
 
-module_i2c_driver(vx5y61_i2c_driver);
+module_i2c_driver(vgxy61_i2c_driver);
 
 MODULE_AUTHOR("Mickael Guene <mickael.guene@st.com>");
-MODULE_DESCRIPTION("vx5y61 Camera Subdev Driver");
+MODULE_DESCRIPTION("vgxy61 Camera Subdev Driver");
 MODULE_LICENSE("GPL v2");

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Driver for vx5y61 sensor families
+ * Driver for vgxy61 sensor families
  *
  * Copyright (C) STMicroelectronics SA 2019
  * Authors: Mickael Guene <mickael.guene@st.com>

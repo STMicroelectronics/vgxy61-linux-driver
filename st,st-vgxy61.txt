@@ -1,16 +1,16 @@
-STMicroelectronics vx5y61 HDR global shutter sensor family
+STMicroelectronics vgxy61 HDR global shutter sensor family
 
-STMicroelectronics vx5y61 family has a CSI-2 output port. CSI-2 output is a
+STMicroelectronics vgxy61 family has a CSI-2 output port. CSI-2 output is a
 quad lanes 800Mbps per lane.
 Supported formats are RAW8, RAW10, RAW12, RAW14 and RAW16.
 Following part number are supported:
-- VG5661 and VD5661 are 1.6 Mpx (1464 x 1104) monochrome sensors. Maximum
-frame rate is 75 fps.
-- VG5761 and VD5761 are 2.3 Mpx (1944 x 1204) monochrome sensors. Maximum
-frame rate is 60 fps.
+- VG5661 and VG6661 are 1.6 Mpx (1464 x 1104) monochrome and color sensors.
+Maximum frame rate is 75 fps.
+- VG5761 and VG6761 are 2.3 Mpx (1944 x 1204) monochrome and color sensors.
+Maximum frame rate is 60 fps.
 
 Required Properties:
-- compatible: shall be "st,st-vx5y61"
+- compatible: shall be "st,st-vgxy61"
 - clocks: reference to the xclk input clock.
 - clock-names: shall be "xclk".
 - VCORE-supply: sensor digital core supply. Must be 1.2 volts.
@@ -20,7 +20,7 @@ Required Properties:
 
 Optional Properties:
 - reset-gpios: reference to the GPIO connected to the reset pin, if any.
-	       This is an active low signal to the vx5y61.
+	       This is an active low signal to the vgxy61.
 
 The device node must contain one 'port' child node for its digital output
 video port, in accordance with the video interface bindings defined in
@@ -28,8 +28,8 @@ Documentation/devicetree/bindings/media/video-interfaces.txt.
 
 Example:
 
-vx5y61: csi2tx@10 {
-	compatible = "st,st-vx5y61";
+vgxy61: csi2tx@10 {
+	compatible = "st,st-vgxy61";
 	reg = <0x10>;
 	status = "okay";
 	clocks = <&clk_ext_camera>;
