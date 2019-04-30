@@ -202,6 +202,7 @@ struct vgxy61_dev {
 	int pclk;
 	bool (*is_expo_valid)(int frame_length, int long_line_nb,
 			      int short_line_nb);
+	u16 line_length;
 	/* lock to protect all members below */
 	struct mutex lock;
 	struct v4l2_ctrl_handler ctrl_handler;
@@ -521,16 +522,10 @@ static int vgxy61_check_bw(struct vgxy61_dev *sensor)
 	int bpp = get_bpp_by_code(sensor->fmt.code);
 	int max_bit_per_line;
 	int bit_per_line;
-	u16 line_length;
 	u64 line_rate;
-	int ret;
-
-	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
-	if (ret)
-		return ret;
 
 	line_rate = sensor->nb_of_lane * (u64)sensor->data_rate_in_mbps *
-		    line_length;
+		    sensor->line_length;
 	max_bit_per_line = div64_u64(line_rate, sensor->pclk) - sot_cost;
 	bit_per_line = (bpp * sensor->current_mode->width) / binning_scale;
 
@@ -543,7 +538,6 @@ static int vgxy61_check_bw(struct vgxy61_dev *sensor)
 static int apply_exposure(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
-	u16 line_length;
 	u16 frame_length;
 	int line_duration_ns;
 	int long_expo_line_nb;
@@ -552,14 +546,10 @@ static int apply_exposure(struct vgxy61_dev *sensor)
 	int expo_ms = sensor->expo_ms;
 
 	dev_dbg(&client->dev, "%s request expo %d ms", __func__, expo_ms);
-	/* first read line_length and frame_length */
-	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
-	if (ret)
-		return ret;
 	ret = vgxy61_read_reg16(sensor, DEVICE_FRAME_LENGTH, &frame_length);
 	if (ret)
 		return ret;
-	line_duration_ns = div64_u64((u64)line_length * 1000000000,
+	line_duration_ns = div64_u64((u64)sensor->line_length * 1000000000,
 				     sensor->pclk);
 
 	/*
@@ -603,16 +593,10 @@ static int apply_exposure(struct vgxy61_dev *sensor)
 
 static int set_frame_rate(struct vgxy61_dev *sensor)
 {
-	u16 line_length;
 	u16 frame_length;
-	int ret;
-
-	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH, &line_length);
-	if (ret)
-		return ret;
 
 	frame_length = sensor->pclk /
-		       (line_length * sensor->frame_interval.denominator);
+		(sensor->line_length * sensor->frame_interval.denominator);
 
 	return vgxy61_write_reg16(sensor, DEVICE_FRAME_LENGTH, frame_length);
 }
@@ -1592,6 +1576,11 @@ static int vgxy61_patch(struct vgxy61_dev *sensor)
 		return -ENODEV;
 	}
 	dev_info(&client->dev, "patch %d.%d applied", patch >> 8, patch & 0xff);
+
+	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH,
+				&sensor->line_length);
+	if (ret)
+		return ret;
 
 	return 0;
 }
