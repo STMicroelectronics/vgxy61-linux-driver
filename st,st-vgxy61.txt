@@ -1,6 +1,6 @@
-STMicroelectronics vgxy61 HDR global shutter sensor family
+STMicroelectronics VGxy61 HDR global shutter sensor family
 
-STMicroelectronics vgxy61 family has a CSI-2 output port. CSI-2 output is a
+STMicroelectronics VGxy61 family has a CSI-2 output port. CSI-2 output is a
 quad lanes 800Mbps per lane.
 Supported formats are RAW8, RAW10, RAW12, RAW14 and RAW16.
 Following part number are supported:

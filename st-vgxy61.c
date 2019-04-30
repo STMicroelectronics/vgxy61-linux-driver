@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Driver for vgxy61 global shutter sensor family
+ * Driver for VGxy61 global shutter sensor family
  *
  * Copyright (C) STMicroelectronics SA 2019
  * Authors: Mickael Guene <mickael.guene@st.com>
@@ -231,7 +231,9 @@ static u8 get_bpp_by_code(__u32 code)
 		return 16;
 	}
 
-	BUG();
+	WARN(1, "Unsupported code %d. default to 8 bpp", code);
+
+	return 8;
 }
 
 static u8 get_data_type_by_code(__u32 code)
@@ -249,7 +251,9 @@ static u8 get_data_type_by_code(__u32 code)
 		return 0x2e;
 	}
 
-	BUG();
+	WARN(1, "Unsupported code %d. default to 0x2a data type", code);
+
+	return 0x2a;
 }
 
 static void compute_pll_parameters_by_freq(u32 freq, unsigned int *prediv,
@@ -1564,9 +1568,9 @@ static int vgxy61_patch(struct vgxy61_dev *sensor)
 	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) +
 	    DEVICE_FWPATCH_REVISION_MINOR) {
 		dev_err(&client->dev, "bad patch version expected %d.%d got %d.%d",
-			   DEVICE_FWPATCH_REVISION_MAJOR,
-			   DEVICE_FWPATCH_REVISION_MINOR,
-			   patch >> 8, patch & 0xff);
+			DEVICE_FWPATCH_REVISION_MAJOR,
+			DEVICE_FWPATCH_REVISION_MINOR,
+			patch >> 8, patch & 0xff);
 		return -ENODEV;
 	}
 	dev_info(&client->dev, "patch %d.%d applied", patch >> 8, patch & 0xff);
@@ -1605,8 +1609,6 @@ static int vgxy61_detect(struct vgxy61_dev *sensor)
 		sensor->current_mode = &vgx661_mode_data[VGX661_DEFAULT_MODE];
 		sensor->is_expo_valid = is_expo_valid_vgx661;
 		sensor->sensor_rates = vgx661_sensor_frame_rates;
-	} else {
-		BUG();
 	}
 
 	ret = vgxy61_wait_state(sensor, SENSOR_SW_STBY);
