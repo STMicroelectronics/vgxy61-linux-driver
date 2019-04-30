@@ -483,31 +483,6 @@ static int vgxy61_write_array(struct vgxy61_dev *sensor, u16 reg, int nb,
 	return 0;
 }
 
-static int vgxy61_wait_state(struct vgxy61_dev *sensor, int state)
-{
-	struct i2c_client *client = sensor->i2c_client;
-	const int loop_delay_ms = 10;
-	const int timeout_ms = 500;
-	int loop_nb = timeout_ms / loop_delay_ms;
-	int ret;
-	u8 st;
-
-	while (--loop_nb) {
-		ret = vgxy61_read_reg(sensor, DEVICE_SYSTEM_FSM, &st);
-		if (ret)
-			break;
-		dev_dbg(&client->dev, "%s: got %d / waiting %d => ret = %d",
-			__func__, st, state, ret);
-		if (st == state)
-			break;
-		msleep(loop_delay_ms);
-	}
-	if (!loop_nb)
-		return -ETIMEDOUT;
-
-	return ret;
-}
-
 static int vgxy61_poll_reg(struct vgxy61_dev *sensor, u16 reg, u8 poll_val)
 {
 	struct i2c_client *client = sensor->i2c_client;
@@ -531,6 +506,11 @@ static int vgxy61_poll_reg(struct vgxy61_dev *sensor, u16 reg, u8 poll_val)
 		return -ETIMEDOUT;
 
 	return ret;
+}
+
+static int vgxy61_wait_state(struct vgxy61_dev *sensor, int state)
+{
+	return vgxy61_poll_reg(sensor, DEVICE_SYSTEM_FSM, state);
 }
 
 static int vgxy61_check_bw(struct vgxy61_dev *sensor)
