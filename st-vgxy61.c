@@ -604,12 +604,17 @@ static int apply_exposure(struct vgxy61_dev *sensor)
 	 * parameters couple.
 	 */
 	ret = vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT, 0);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_LONG,
 				 long_expo_line_nb);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_COARSE_EXPOSURE_SHORT,
 				 short_expo_line_nb);
 	if (ret)
 		return ret;
+
 	dev_dbg(&client->dev, "%s applied expo %d ms", __func__, expo_ms);
 	sensor->expo_ms = expo_ms;
 
@@ -863,6 +868,7 @@ static int vgxy61_s_frame_interval(struct v4l2_subdev *sd,
 	ret = 0;
 out:
 	mutex_unlock(&sensor->lock);
+
 	return ret;
 }
 
@@ -1041,10 +1047,16 @@ static int vgxy61_update_gains(struct vgxy61_dev *sensor, u32 target)
 
 	/* applied gains */
 	ret = vgxy61_write_reg(sensor, DEVICE_ANALOG_GAIN, idx);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_LONG,
-				  digital_gain);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_SHORT,
-				  digital_gain);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_LONG,
+				 digital_gain);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_DIGITAL_GAIN_SHORT,
+				 digital_gain);
+	if (ret)
+		return ret;
 
 	dev_dbg(&client->dev, "Target gain  is 0x%04x", target);
 	dev_dbg(&client->dev, "      analog is 0x%04x", analog_gains[idx]);
@@ -1091,18 +1103,24 @@ static int vgxy61_update_gpiox_strobe_mode(struct vgxy61_dev *sensor, u32 mode,
 static int vgxy61_update_gpios_strobe_polarity(struct vgxy61_dev *sensor,
 					       int polarity)
 {
-	int ret = 0;
+	int ret;
 
 	if (sensor->streaming)
 		return -EBUSY;
 
-	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_0_CTRL, polarity << 1);
-	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_1_CTRL, polarity << 1);
-	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_2_CTRL, polarity << 1);
-	ret |= vgxy61_write_reg(sensor, DEVICE_GPIO_3_CTRL, polarity << 1);
-	ret |= vgxy61_write_reg(sensor, DEVICE_SIGNALS_POLARITY_CTRL, polarity);
-
-	return ret;
+	ret = vgxy61_write_reg(sensor, DEVICE_GPIO_0_CTRL, polarity << 1);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg(sensor, DEVICE_GPIO_1_CTRL, polarity << 1);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg(sensor, DEVICE_GPIO_2_CTRL, polarity << 1);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg(sensor, DEVICE_GPIO_3_CTRL, polarity << 1);
+	if (ret)
+		return ret;
+	return vgxy61_write_reg(sensor, DEVICE_SIGNALS_POLARITY_CTRL, polarity);
 }
 
 static int vgxy61_set_exposure(struct vgxy61_dev *sensor, int expo_ms)
@@ -1525,13 +1543,29 @@ static int vgxy61_configure(struct vgxy61_dev *sensor)
 		return ret;
 	/* set pattern generator solid to middle value */
 	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GR, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_R, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_B, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GB, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GR, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_R, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_B, 0x800);
-	ret |= vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GB, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_R, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_B, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_LONG_DATA_GB, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GR, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_R, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_B, 0x800);
+	if (ret)
+		return ret;
+	ret = vgxy61_write_reg16(sensor, DEVICE_PATGEN_SHORT_DATA_GB, 0x800);
+	if (ret)
+		return ret;
 
 	sensor->data_rate_in_mbps = (mult * sensor->clk_freq) / prediv;
 	sensor->pclk = (sensor->data_rate_in_mbps * 2) / 10;
