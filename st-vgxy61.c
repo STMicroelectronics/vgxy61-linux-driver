@@ -215,6 +215,8 @@ struct vgxy61_dev {
 	bool hflip;
 	bool vflip;
 	int expo_ms;
+	/* to be remove later on */
+	bool is_cut1;
 };
 
 static u8 get_bpp_by_code(__u32 code)
@@ -1479,6 +1481,11 @@ static int vgxy61_configure(struct vgxy61_dev *sensor)
 	int ret;
 
 	compute_pll_parameters_by_freq(sensor->clk_freq, &prediv, &mult);
+	/* cache line_length value */
+	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH,
+				&sensor->line_length);
+	if (ret)
+		return ret;
 	/* configure clocks */
 	ret = vgxy61_write_reg32(sensor, DEVICE_EXT_CLOCK, sensor->clk_freq);
 	if (ret)
@@ -1551,6 +1558,11 @@ static int vgxy61_patch(struct vgxy61_dev *sensor)
 	u16 patch;
 	int ret;
 
+	if (!sensor->is_cut1) {
+		dev_info(&client->dev, "Cut 2 device, skip patch");
+		return 0;
+	}
+
 	ret = vgxy61_write_array(sensor, 0x2000, sizeof(array_0x2000),
 				 array_0x2000);
 	if (ret)
@@ -1577,12 +1589,57 @@ static int vgxy61_patch(struct vgxy61_dev *sensor)
 	}
 	dev_info(&client->dev, "patch %d.%d applied", patch >> 8, patch & 0xff);
 
-	ret = vgxy61_read_reg16(sensor, DEVICE_LINE_LENGTH,
-				&sensor->line_length);
-	if (ret)
-		return ret;
-
 	return 0;
+}
+
+static bool is_vgxy61_cut1(struct vgxy61_dev *sensor)
+{
+	struct i2c_client *client = sensor->i2c_client;
+	u8 rom_revision;
+	int ret;
+
+	ret = vgxy61_read_reg(sensor, 0x14, &rom_revision);
+	if (ret)
+		return false;
+	if ((rom_revision & 0xf0) != 0x10)
+		return false;
+
+	dev_info(&client->dev, "cut1 detected");
+	sensor->is_cut1 = true;
+
+	return true;
+}
+
+static bool is_vgxy61_cut2(struct vgxy61_dev *sensor)
+{
+	struct i2c_client *client = sensor->i2c_client;
+	u16 rom_revision;
+	int ret;
+
+	ret = vgxy61_read_reg16(sensor, 0x10, &rom_revision);
+	if (ret)
+		return false;
+	if ((rom_revision & 0x0f00) != 0x0200)
+		return false;
+
+	dev_info(&client->dev, "cut2 detected");
+
+	return true;
+}
+
+static int vgxy61_detect_version(struct vgxy61_dev *sensor)
+{
+	struct i2c_client *client = sensor->i2c_client;
+
+	if (is_vgxy61_cut1(sensor))
+		return 0;
+
+	if (is_vgxy61_cut2(sensor))
+		return 0;
+
+	dev_err(&client->dev, "Unable to detect cut version");
+
+	return -ENODEV;
 }
 
 static int vgxy61_detect(struct vgxy61_dev *sensor)
@@ -1627,6 +1684,11 @@ static int vgxy61_detect(struct vgxy61_dev *sensor)
 		return ret;
 	if (st != SENSOR_NVM_OK)
 		dev_warn(&client->dev, "Bad nvm state got %d", st);
+
+	/* detect cut version */
+	ret = vgxy61_detect_version(sensor);
+	if (ret)
+		return ret;
 
 	return 0;
 }
