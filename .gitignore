@@ -52,11 +52,6 @@ modules.builtin
 Module.symvers
 
 #
-# Debian directory (make deb-pkg)
-#
-/debian/
-
-#
 # git files that we don't want to ignore even it they are dot-files
 #
 !.gitignore
@@ -100,3 +95,8 @@ signing_key.x509
 x509.genkey
 
 tmp
+# debian packaging
+st-vgxy61-st-dkms*
+debhelper-build-stamp
+debian/files
+!debian/st-vgxy61-st-dkms.dkms
