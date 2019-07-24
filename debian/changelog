@@ -1,5 +1,6 @@
-st-vgxy61-st-dkms (0.8.0) UNRELEASED; urgency=medium
+st-vgxy61-st-dkms (0.8.0) buster; urgency=medium
 
-  * unreleased 
+  * first dkms release
+  * support both cut 1 and cut 2 
 
- -- Mickael Guene <mickael.guene@st.com>  Tue, 30 Apr 2019 08:39:43 +0200
+ -- Mickael Guene <mickael.guene@st.com>  Wed, 24 Jul 2019 15:30:57 +0200
