@@ -54,6 +54,7 @@
 #define DEVICE_SIGNALS_POLARITY_CTRL			0x023b
 #define DEVICE_LINE_LENGTH				0x0300
 #define DEVICE_ORIENTATION				0x0302
+#define DEVICE_VT_CTRL					0x0304
 #define DEVICE_FORMAT_CTRL				0x0305
 #define DEVICE_OIF_CTRL					0x0306
 #define DEVICE_OIF_ROI0_CTRL				0x030a
@@ -97,6 +98,7 @@
 #define V4L2_CID_GPIOS_STROBE_LONG_END_DELAY	(V4L2_CID_USER_BASE | 0x101a)
 #define V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY	(V4L2_CID_USER_BASE | 0x101b)
 #define V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY	(V4L2_CID_USER_BASE | 0x101c)
+#define V4L2_CID_SLAVE				(V4L2_CID_USER_BASE | 0x101d)
 
 #include "st-vgxy61_patch.c"
 
@@ -1127,6 +1129,13 @@ static int vgxy61_s_ctrl(struct v4l2_ctrl *ctrl)
 		ret = vgxy61_write_reg(sensor, DEVICE_ORIENTATION,
 				       sensor->hflip | (sensor->vflip << 1));
 		break;
+	case V4L2_CID_SLAVE:
+		if (sensor->streaming) {
+			ret = -EBUSY;
+			break;
+		}
+		ret = vgxy61_write_reg(sensor, DEVICE_VT_CTRL, ctrl->val);
+		break;
 	case V4L2_CID_PWL:
 		ret = vgxy61_write_reg(sensor, DEVICE_FRAME_CONTENT_CTRL,
 				       ctrl->val);
@@ -1197,7 +1206,7 @@ static const struct v4l2_ctrl_ops vgxy61_ctrl_ops = {
 static const struct v4l2_ctrl_config vgxy61_pwl_ctrl = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_PWL,
-	.name		= "compression enable",
+	.name		= "Compression enable",
 	.type		= V4L2_CTRL_TYPE_BOOLEAN,
 	.min		= 0,
 	.max		= 1,
@@ -1209,7 +1218,7 @@ static const struct v4l2_ctrl_config vgxy61_pwl_ctrl = {
 static const struct v4l2_ctrl_config vgxy61_hdr_ctrl = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_HDR,
-	.name		= "hdr modes",
+	.name		= "Hdr modes",
 	.type		= V4L2_CTRL_TYPE_MENU,
 	.min		= 0,
 	.max		= ARRAY_SIZE(vgxy61_hdr_modes) - 1,
@@ -1220,7 +1229,7 @@ static const struct v4l2_ctrl_config vgxy61_hdr_ctrl = {
 static const struct v4l2_ctrl_config vgxy61_gpio0_ctrl = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO0_MODE,
-	.name		= "gpio0 mode",
+	.name		= "Gpio0 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
 	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
 	.qmenu		= vgxy61_gpios_modes,
@@ -1229,7 +1238,7 @@ static const struct v4l2_ctrl_config vgxy61_gpio0_ctrl = {
 static const struct v4l2_ctrl_config vgxy61_gpio1_ctrl = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO1_MODE,
-	.name		= "gpio1 mode",
+	.name		= "Gpio1 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
 	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
 	.qmenu		= vgxy61_gpios_modes,
@@ -1238,7 +1247,7 @@ static const struct v4l2_ctrl_config vgxy61_gpio1_ctrl = {
 static const struct v4l2_ctrl_config vgxy61_gpio2_ctrl = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO2_MODE,
-	.name		= "gpio2 mode",
+	.name		= "Gpio2 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
 	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
 	.qmenu		= vgxy61_gpios_modes,
@@ -1247,7 +1256,7 @@ static const struct v4l2_ctrl_config vgxy61_gpio2_ctrl = {
 static const struct v4l2_ctrl_config vgxy61_gpio3_ctrl = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIO3_MODE,
-	.name		= "gpio3 mode",
+	.name		= "Gpio3 mode",
 	.type		= V4L2_CTRL_TYPE_MENU,
 	.max		= ARRAY_SIZE(vgxy61_gpios_modes) - 1,
 	.qmenu		= vgxy61_gpios_modes,
@@ -1256,7 +1265,7 @@ static const struct v4l2_ctrl_config vgxy61_gpio3_ctrl = {
 static const struct v4l2_ctrl_config vgxy61_strobe_pol = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_POLARITY,
-	.name		= "gpios polarity",
+	.name		= "Gpios polarity",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
 	.min		= 0,
 	.max		= 1,
@@ -1268,7 +1277,7 @@ static const struct v4l2_ctrl_config vgxy61_strobe_pol = {
 static const struct v4l2_ctrl_config vgxy61_strobe_long_start_delay = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_LONG_START_DELAY,
-	.name		= "delay in line for start of long strobe",
+	.name		= "Delay in line for start of long strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
 	.min		= -128,
 	.max		= 127,
@@ -1280,7 +1289,7 @@ static const struct v4l2_ctrl_config vgxy61_strobe_long_start_delay = {
 static const struct v4l2_ctrl_config vgxy61_strobe_long_end_delay = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_LONG_END_DELAY,
-	.name		= "delay in line for end of long strobe",
+	.name		= "Delay in line for end of long strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
 	.min		= -128,
 	.max		= 127,
@@ -1292,7 +1301,7 @@ static const struct v4l2_ctrl_config vgxy61_strobe_long_end_delay = {
 static const struct v4l2_ctrl_config vgxy61_strobe_short_start_delay = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY,
-	.name		= "delay in line for start of short strobe",
+	.name		= "Delay in line for start of short strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
 	.min		= -128,
 	.max		= 127,
@@ -1304,10 +1313,22 @@ static const struct v4l2_ctrl_config vgxy61_strobe_short_start_delay = {
 static const struct v4l2_ctrl_config vgxy61_strobe_short_end_delay = {
 	.ops		= &vgxy61_ctrl_ops,
 	.id		= V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY,
-	.name		= "delay in line for end of short strobe",
+	.name		= "Delay in line for end of short strobe",
 	.type		= V4L2_CTRL_TYPE_INTEGER,
 	.min		= -128,
 	.max		= 127,
+	.step		= 1,
+	.def		= 0,
+	.flags		= 0,
+};
+
+static const struct v4l2_ctrl_config vgxy61_slave_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
+	.id		= V4L2_CID_SLAVE,
+	.name		= "Slave mode",
+	.type		= V4L2_CTRL_TYPE_BOOLEAN,
+	.min		= 0,
+	.max		= 1,
 	.step		= 1,
 	.def		= 0,
 	.flags		= 0,
@@ -1355,6 +1376,8 @@ static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_long_end_delay, NULL);
 	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_short_start_delay, NULL);
 	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_short_end_delay, NULL);
+	/* add V4L2_CID_SLAVE */
+	v4l2_ctrl_new_custom(hdl, &vgxy61_slave_ctrl, NULL);
 
 	if (hdl->error) {
 		ret = hdl->error;
