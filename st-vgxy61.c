@@ -1872,7 +1872,7 @@ static int vgxy61_probe(struct i2c_client *client)
 	ret = clk_prepare_enable(sensor->xclk);
 	if (ret) {
 		dev_err(&client->dev, "failed to enable clock %d", ret);
-		goto entity_cleanup;
+		goto disable_bulk;
 	}
 
 	mutex_init(&sensor->lock);
@@ -1919,6 +1919,8 @@ static int vgxy61_probe(struct i2c_client *client)
 
 disable_clock:
 	clk_disable_unprepare(sensor->xclk);
+disable_bulk:
+	regulator_bulk_disable(VGXY61_NUM_SUPPLIES, sensor->supplies);
 entity_cleanup:
 	mutex_destroy(&sensor->lock);
 	media_entity_cleanup(&sensor->sd.entity);
