@@ -27,9 +27,7 @@
 
 #define DEVICE_MODEL_ID_REG				0x0000
 #define VG5661_MODEL_ID					0x5661
-#define VG6661_MODEL_ID					0x6661
 #define VG5761_MODEL_ID					0x5761
-#define VG6761_MODEL_ID					0x6761
 #define VGX661_WIDTH					1464
 #define VGX661_HEIGHT					1104
 #define VGX761_WIDTH					1944
@@ -1782,21 +1780,20 @@ static int vgxy61_detect(struct vgxy61_dev *sensor)
 	ret = vgxy61_read_reg16(sensor, DEVICE_MODEL_ID_REG, &id);
 	if (ret)
 		return ret;
-	if (id != VG5661_MODEL_ID && id != VG6661_MODEL_ID  &&
-	    id != VG5761_MODEL_ID && id != VG6761_MODEL_ID) {
+	if (id != VG5661_MODEL_ID && id != VG5761_MODEL_ID) {
 		dev_warn(&client->dev, "Unsupported sensor id %x", id);
 		return -ENODEV;
 	}
 	dev_dbg(&client->dev, "detected sensor id = 0x%04x", id);
 
-	if (id == VG5761_MODEL_ID || id == VG6761_MODEL_ID) {
+	if (id == VG5761_MODEL_ID) {
 		sensor->sensor_width = VGX761_WIDTH;
 		sensor->sensor_height = VGX761_HEIGHT;
 		sensor->sensor_modes = vgx761_mode_data;
 		sensor->current_mode = &vgx761_mode_data[VGX761_DEFAULT_MODE];
 		sensor->is_expo_valid = is_expo_valid_vgx761;
 		sensor->sensor_rates = vgx761_sensor_frame_rates;
-	} else if (id == VG5661_MODEL_ID || id == VG6661_MODEL_ID) {
+	} else if (id == VG5661_MODEL_ID) {
 		sensor->sensor_width = VGX661_WIDTH;
 		sensor->sensor_height = VGX661_HEIGHT;
 		sensor->sensor_modes = vgx661_mode_data;
