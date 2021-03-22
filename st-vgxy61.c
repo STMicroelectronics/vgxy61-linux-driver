@@ -41,6 +41,7 @@
 #define SENSOR_STREAMING				0x04
 #define DEVICE_NVM					0x0023
 #define SENSOR_NVM_OK					0x04
+#define DEVICE_THSENS1_TEMPERATURE			0x0044
 #define DEVICE_STBY					0x0201
 #define DEVICE_STREAMING				0x0202
 #define DEVICE_EXT_CLOCK				0x0220
@@ -98,6 +99,8 @@
 #define V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY	(V4L2_CID_USER_BASE | 0x101b)
 #define V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY	(V4L2_CID_USER_BASE | 0x101c)
 #define V4L2_CID_SLAVE				(V4L2_CID_USER_BASE | 0x101d)
+
+#define V4L2_CID_TEMPERATURE			(V4L2_CID_USER_BASE | 0x1020)
 
 #include "st-vgxy61_patch.c"
 
@@ -1127,6 +1130,49 @@ static int vgxy61_set_exposure(struct vgxy61_dev *sensor, int expo_ms)
 	return 0;
 }
 
+static int vgxy61_get_temp_stream_enable(struct vgxy61_dev *sensor, int *temp)
+{
+	int ret;
+	u16 temperature;
+
+	ret = vgxy61_read_reg16(sensor, DEVICE_THSENS1_TEMPERATURE, &temperature);
+	if (ret)
+		return ret;
+
+	/* temperature is expressed in Kelvin in Q10.2 fixed point format*/
+	temperature = temperature & 0x0fff;
+	temperature = DIV_ROUND_CLOSEST(temperature, 4);
+	temperature = temperature - 273;
+
+	*temp = temperature;
+
+	return 0;
+}
+
+static int vgxy61_get_temp_stream_disable(struct vgxy61_dev *sensor, int *temp)
+{
+	int ret;
+
+	/* request temperature read */
+	ret = vgxy61_write_reg(sensor, DEVICE_STBY, 4);
+	if (ret)
+		return ret;
+	ret = vgxy61_poll_reg(sensor, DEVICE_STBY, 0);
+	if (ret)
+		return ret;
+
+	return vgxy61_get_temp_stream_enable(sensor, temp);
+}
+
+static int vgxy61_get_temp(struct vgxy61_dev *sensor, int *temp)
+{
+	*temp = 0;
+	if (sensor->streaming)
+		return vgxy61_get_temp_stream_enable(sensor, temp);
+	else
+		return vgxy61_get_temp_stream_disable(sensor, temp);
+}
+
 static int vgxy61_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -1209,11 +1255,18 @@ static int vgxy61_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
+	int temperature;
 	int ret;
 
 	switch (ctrl->id) {
 	case V4L2_CID_PIXEL_RATE:
 		ret = __v4l2_ctrl_s_ctrl_int64(ctrl, get_pixel_rate(sensor));
+		break;
+	case V4L2_CID_TEMPERATURE:
+		ret = vgxy61_get_temp(sensor, &temperature);
+		if (ret)
+			break;
+		ret = __v4l2_ctrl_s_ctrl(ctrl, temperature);
 		break;
 	default:
 		ret = -EINVAL;
@@ -1359,6 +1412,16 @@ static const struct v4l2_ctrl_config vgxy61_slave_ctrl = {
 	.flags		= 0,
 };
 
+static const struct v4l2_ctrl_config vgxy61_temp_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
+	.id		= V4L2_CID_TEMPERATURE,
+	.name		= "Temperature in °C",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= -128,
+	.max		= 128,
+	.step		= 1,
+};
+
 static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &vgxy61_ctrl_ops;
@@ -1403,6 +1466,9 @@ static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_short_end_delay, NULL);
 	/* add V4L2_CID_SLAVE */
 	v4l2_ctrl_new_custom(hdl, &vgxy61_slave_ctrl, NULL);
+	/* temperature ctrl */
+	ctrl = v4l2_ctrl_new_custom(hdl, &vgxy61_temp_ctrl, NULL);
+	ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE | V4L2_CTRL_FLAG_READ_ONLY;
 
 	if (hdl->error) {
 		ret = hdl->error;
