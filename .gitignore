@@ -51,7 +51,17 @@ modules.builtin
 /Module.markers
 Module.symvers
 
-#
+# Debian package build output
+# Ignore
+debian/debhelper-build-stamp
+debian/files
+debian/.debhelper/
+debian/st-vgxy61-dkms*
+debianizer/
+# Allow
+!debian/st-vgxy61-dkms.dkms
+
+
 # git files that we don't want to ignore even it they are dot-files
 #
 !.gitignore

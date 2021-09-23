@@ -1,27 +1,85 @@
-#!groovy​
+pipeline {
+	agent {
+		label 'os-ubuntu2004'
+	}
 
-properties([parameters([string(name: 'DOCKER_ID', defaultValue: "docker-registry.st.com/img-sw/d410c-base:debian", description: 'docker image id build environment')]),
-            buildDiscarder(logRotator(artifactDaysToKeepStr: '', artifactNumToKeepStr: '', daysToKeepStr: '60', numToKeepStr: '32'))])
+	stages {
+		stage('Prepare') {
+			steps {
+				// Checkout SCM is done by Jenkins himself
+				sh 'sudo -E apt-get update'
+				sh 'sudo -E apt-get install linux-headers-generic dkms equivs -y'
+				//Remove old kernels
+				sh 'sudo -E apt-get autoremove -y'
+			}
+		}
+		stage('Build') {
+			steps {
+				sh 'make KVERSION=$(ls /lib/modules/)'
+			}
+		}
+		stage('Test') {
+			steps {
+				echo 'No tests yet'
+			}
+		}
+		stage('Package') {
+			steps {
+				dir('debianizer') {
+					git credentialsId: 'af76724f-9593-4f6c-a5cc-1548eb8b0e14',
+						url: 'ssh://gitolite@codex.cro.st.com/img-application-sw-linux/debianizer.git'
+				}
+				script {
+				if (env.GIT_BRANCH == 'debian') {
+						sh 'debianizer/debianizer.sh'
+					} else {
+						sh 'debianizer/debianizer.sh --use-origin --snapshot'
+					}
+				}
+			}
+		}
+		stage('Upload') {
+			steps {
+				script {
+					if (env.GIT_BRANCH == 'debian') {
+						rtUpload (
+							serverId: 'releases-artifactory-citools-st-com',
+							spec: '''{ "files": [ {
+									"pattern": "../st-vgxy61*.deb",
+									"target":
+									"imgappswlinux-codex-st-com/drivers/st-vgxy61/debian/"
+								} ] }'''
+						)
+					} else {
+						rtUpload (
+							serverId: 'snapshots-artifactory-citools-st-com',
+							spec: '''{ "files": [ {
+									"pattern": "../st-vgxy61*.deb",
+									"target":
+									"snapshots-imgappswlinux-codex-st-com/drivers/st-vgxy61/debian/"
+								} ] }'''
+						)
+					}
+				}
+			}
+		}
+		stage('Publish') {
+			when { environment name: 'GIT_BRANCH', value: 'debian' }
+			steps {
 
-node('ubuntu-build-node') {
-        try {
-            def branch = env.BRANCH_NAME
+				// Query our aptly repository to update our package
+				sh "curl -X POST -F file=@\$(realpath ../st-vgxy61*.deb) http://10.129.167.70:8081/api/files/tmp"
+				sh "curl -X POST http://10.129.167.70:8081/api/repos/stimglinux-release/file/tmp/\$(basename ../st-vgxy61*.deb)"
+				sh "curl -X PUT http://10.129.167.70:8081/api/publish/:./buster"
+			}
+		}
+	}
 
-            stage('checkout source code') {
-                    checkout scm
-            }
-            stage('build') {
-                    sh "GIT_COMMIT=\$(git rev-parse --short=12 HEAD) SUDO=\" \" ./jenkins/runme.sh"
-            }
-            stage('deploy') {
-                    /* archive locally artifacts */
-                    archiveArtifacts artifacts: 'tmp/export/*', fingerprint: true, onlyIfSuccessful: true
-                    /* deploy in debian repo server */
-                    withCredentials([string(credentialsId: 'aptly-passphrase', variable: 'PASSPHRASE')]) {
-                        sh "./jenkins/publish.sh tmp/export/*.deb $PASSPHRASE"
-                    }
-            }
-        } catch (any) {
-            throw any //rethrow exception to prevent the build from proceeding
-        }
+	post {
+		always {
+			// Remove out of workspace debian packaging stuff
+			sh 'find .. -maxdepth 1 -type f -name "st-vgxy61*" -exec rm -v "{}" \\;'
+		}
+	}
 }
+
