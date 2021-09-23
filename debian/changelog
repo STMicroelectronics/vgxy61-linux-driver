@@ -1,22 +1,22 @@
-st-vgxy61-st-dkms (0.10-1) unstable; urgency=medium
+st-vgxy61-dkms (0.10-1) unstable; urgency=medium
 
   * Update packaging flow
 
  -- Benjamin Mugnier <benjamin.mugnier@st.com>  Thu, 23 Sep 2021 09:18:21 +0200
 
-st-vgxy61-st-dkms (0.10.0) buster; urgency=medium
+st-vgxy61-dkms (0.10.0) buster; urgency=medium
 
   * add missing regulator disable
 
  -- Mickael Guene <mickael.guene@st.com>  Mon, 25 Nov 2019 07:46:27 +0100
 
-st-vgxy61-st-dkms (0.9.0) buster; urgency=medium
+st-vgxy61-dkms (0.9.0) buster; urgency=medium
 
   * add slave mode support
 
  -- Mickael Guene <mickael.guene@st.com>  Mon, 12 Aug 2019 13:36:13 +0200
 
-st-vgxy61-st-dkms (0.8.0) buster; urgency=medium
+st-vgxy61-dkms (0.8.0) buster; urgency=medium
 
   * first dkms release
   * support both cut 1 and cut 2 

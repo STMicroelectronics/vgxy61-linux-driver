@@ -1,4 +1,4 @@
-Source: st-vgxy61-st-dkms
+Source: st-vgxy61-dkms
 Maintainer: Mickael Guene <mickael.guene@st.com>
 Section: kernel
 Priority: optional
@@ -6,7 +6,7 @@ Standards-Version: 3.9.3
 Build-Depends: debhelper (>= 9), dkms
 Vcs-Git: ssh://gitolite@codex.cro.st.com/imgappliswlinuxdevplatform/v4l2/drivers/vgxy61.git
 
-Package: st-vgxy61-st-dkms
+Package: st-vgxy61-dkms
 Architecture: all
 Section: kernel
 Priority: optional
