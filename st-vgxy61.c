@@ -843,7 +843,11 @@ out:
 }
 
 static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 				 struct v4l2_subdev_pad_config *cfg,
+#else
+				 struct v4l2_subdev_state *sd_state,
+#endif
 				 struct v4l2_subdev_mbus_code_enum *code)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -859,7 +863,11 @@ static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
 }
 
 static int vgxy61_get_fmt(struct v4l2_subdev *sd,
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 			  struct v4l2_subdev_pad_config *cfg,
+#else
+			  struct v4l2_subdev_state *sd_state,
+#endif
 			  struct v4l2_subdev_format *format)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -873,7 +881,11 @@ static int vgxy61_get_fmt(struct v4l2_subdev *sd,
 	mutex_lock(&sensor->lock);
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY)
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 		fmt = v4l2_subdev_get_try_format(&sensor->sd, cfg,
+#else
+		fmt = v4l2_subdev_get_try_format(&sensor->sd, sd_state,
+#endif
 						 format->pad);
 	else
 		fmt = &sensor->fmt;
@@ -886,7 +898,11 @@ static int vgxy61_get_fmt(struct v4l2_subdev *sd,
 }
 
 static int vgxy61_set_fmt(struct v4l2_subdev *sd,
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 			  struct v4l2_subdev_pad_config *cfg,
+#else
+			  struct v4l2_subdev_state *sd_state,
+#endif
 			  struct v4l2_subdev_format *format)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -914,7 +930,11 @@ static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 		goto out;
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 		fmt = v4l2_subdev_get_try_format(sd, cfg, 0);
+#else
+		fmt = v4l2_subdev_get_try_format(sd, sd_state, 0);
+#endif
 	} else {
 		fmt = &sensor->fmt;
 		sensor->current_mode = new_mode;
@@ -939,7 +959,11 @@ static int vgxy61_cal_nb_modes(const struct vgxy61_mode_info *modes)
 }
 
 static int vgxy61_enum_frame_size(struct v4l2_subdev *sd,
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 				  struct v4l2_subdev_pad_config *cfg,
+#else
+				  struct v4l2_subdev_state *sd_state,
+#endif
 				  struct v4l2_subdev_frame_size_enum *fse)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -971,7 +995,11 @@ static int vgxy61_cal_nb_rates(const int *rates)
 }
 
 static int vgxy61_enum_frame_interval(struct v4l2_subdev *sd,
+#if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
 				      struct v4l2_subdev_pad_config *cfg,
+#else
+				      struct v4l2_subdev_state *sd_state,
+#endif
 				      struct v4l2_subdev_frame_interval_enum
 				      *fie)
 {
