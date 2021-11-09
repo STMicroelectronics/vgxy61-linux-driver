@@ -27,21 +27,21 @@
 
 #define DEVICE_MODEL_ID_REG				0x0000
 #define VG5661_MODEL_ID					0x5661
-#define VG6661_MODEL_ID					0x6661
 #define VG5761_MODEL_ID					0x5761
-#define VG6761_MODEL_ID					0x6761
 #define VGX661_WIDTH					1464
 #define VGX661_HEIGHT					1104
 #define VGX761_WIDTH					1944
 #define VGX761_HEIGHT					1204
 #define VGX661_DEFAULT_MODE				1
 #define VGX761_DEFAULT_MODE				1
-#define DEVICE_FWPATCH_REVISION				0x0016
+#define DEVICE_REVISION					0x0002
+#define DEVICE_FWPATCH_REVISION				0x0014
 #define DEVICE_SYSTEM_FSM				0x0020
 #define SENSOR_SW_STBY					0x03
 #define SENSOR_STREAMING				0x04
 #define DEVICE_NVM					0x0023
 #define SENSOR_NVM_OK					0x04
+#define DEVICE_THSENS1_TEMPERATURE			0x0044
 #define DEVICE_STBY					0x0201
 #define DEVICE_STREAMING				0x0202
 #define DEVICE_EXT_CLOCK				0x0220
@@ -99,6 +99,8 @@
 #define V4L2_CID_GPIOS_STROBE_SHORT_START_DELAY	(V4L2_CID_USER_BASE | 0x101b)
 #define V4L2_CID_GPIOS_STROBE_SHORT_END_DELAY	(V4L2_CID_USER_BASE | 0x101c)
 #define V4L2_CID_SLAVE				(V4L2_CID_USER_BASE | 0x101d)
+
+#define V4L2_CID_TEMPERATURE			(V4L2_CID_USER_BASE | 0x1020)
 
 #include "st-vgxy61_patch.c"
 
@@ -219,8 +221,6 @@ struct vgxy61_dev {
 	bool hflip;
 	bool vflip;
 	int expo_ms;
-	/* to be remove later on */
-	bool is_cut1;
 };
 
 static u8 get_bpp_by_code(__u32 code)
@@ -1130,6 +1130,49 @@ static int vgxy61_set_exposure(struct vgxy61_dev *sensor, int expo_ms)
 	return 0;
 }
 
+static int vgxy61_get_temp_stream_enable(struct vgxy61_dev *sensor, int *temp)
+{
+	int ret;
+	u16 temperature;
+
+	ret = vgxy61_read_reg16(sensor, DEVICE_THSENS1_TEMPERATURE, &temperature);
+	if (ret)
+		return ret;
+
+	/* temperature is expressed in Kelvin in Q10.2 fixed point format*/
+	temperature = temperature & 0x0fff;
+	temperature = DIV_ROUND_CLOSEST(temperature, 4);
+	temperature = temperature - 273;
+
+	*temp = temperature;
+
+	return 0;
+}
+
+static int vgxy61_get_temp_stream_disable(struct vgxy61_dev *sensor, int *temp)
+{
+	int ret;
+
+	/* request temperature read */
+	ret = vgxy61_write_reg(sensor, DEVICE_STBY, 4);
+	if (ret)
+		return ret;
+	ret = vgxy61_poll_reg(sensor, DEVICE_STBY, 0);
+	if (ret)
+		return ret;
+
+	return vgxy61_get_temp_stream_enable(sensor, temp);
+}
+
+static int vgxy61_get_temp(struct vgxy61_dev *sensor, int *temp)
+{
+	*temp = 0;
+	if (sensor->streaming)
+		return vgxy61_get_temp_stream_enable(sensor, temp);
+	else
+		return vgxy61_get_temp_stream_disable(sensor, temp);
+}
+
 static int vgxy61_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
@@ -1212,11 +1255,18 @@ static int vgxy61_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
+	int temperature;
 	int ret;
 
 	switch (ctrl->id) {
 	case V4L2_CID_PIXEL_RATE:
 		ret = __v4l2_ctrl_s_ctrl_int64(ctrl, get_pixel_rate(sensor));
+		break;
+	case V4L2_CID_TEMPERATURE:
+		ret = vgxy61_get_temp(sensor, &temperature);
+		if (ret)
+			break;
+		ret = __v4l2_ctrl_s_ctrl(ctrl, temperature);
 		break;
 	default:
 		ret = -EINVAL;
@@ -1362,6 +1412,16 @@ static const struct v4l2_ctrl_config vgxy61_slave_ctrl = {
 	.flags		= 0,
 };
 
+static const struct v4l2_ctrl_config vgxy61_temp_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
+	.id		= V4L2_CID_TEMPERATURE,
+	.name		= "Temperature in °C",
+	.type		= V4L2_CTRL_TYPE_INTEGER,
+	.min		= -128,
+	.max		= 128,
+	.step		= 1,
+};
+
 static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &vgxy61_ctrl_ops;
@@ -1406,6 +1466,9 @@ static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 	v4l2_ctrl_new_custom(hdl, &vgxy61_strobe_short_end_delay, NULL);
 	/* add V4L2_CID_SLAVE */
 	v4l2_ctrl_new_custom(hdl, &vgxy61_slave_ctrl, NULL);
+	/* temperature ctrl */
+	ctrl = v4l2_ctrl_new_custom(hdl, &vgxy61_temp_ctrl, NULL);
+	ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE | V4L2_CTRL_FLAG_READ_ONLY;
 
 	if (hdl->error) {
 		ret = hdl->error;
@@ -1688,11 +1751,6 @@ static int vgxy61_patch(struct vgxy61_dev *sensor)
 	u16 patch;
 	int ret;
 
-	if (!sensor->is_cut1) {
-		dev_info(&client->dev, "Cut 2 device, skip patch");
-		return 0;
-	}
-
 	ret = vgxy61_write_array(sensor, 0x2000, sizeof(array_0x2000),
 				 array_0x2000);
 	if (ret)
@@ -1709,67 +1767,48 @@ static int vgxy61_patch(struct vgxy61_dev *sensor)
 	ret = vgxy61_read_reg16(sensor, DEVICE_FWPATCH_REVISION, &patch);
 	if (ret)
 		return ret;
-	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 8) +
-	    DEVICE_FWPATCH_REVISION_MINOR) {
-		dev_err(&client->dev, "bad patch version expected %d.%d got %d.%d",
+
+	if (patch != (DEVICE_FWPATCH_REVISION_MAJOR << 12) +
+		     (DEVICE_FWPATCH_REVISION_MINOR << 8) +
+		     DEVICE_FWPATCH_REVISION_MICRO) {
+		dev_err(&client->dev, "bad patch version expected %d.%d.%d got %d.%d.%d",
 			DEVICE_FWPATCH_REVISION_MAJOR,
 			DEVICE_FWPATCH_REVISION_MINOR,
-			patch >> 8, patch & 0xff);
+			DEVICE_FWPATCH_REVISION_MICRO,
+			patch >> 12, (patch >> 8) & 0x0f, patch & 0xff);
 		return -ENODEV;
 	}
-	dev_info(&client->dev, "patch %d.%d applied", patch >> 8, patch & 0xff);
+	dev_info(&client->dev, "patch %d.%d.%d applied",
+		patch >> 12, (patch >> 8) & 0x0f, patch & 0xff);
 
 	return 0;
 }
 
-static bool is_vgxy61_cut1(struct vgxy61_dev *sensor)
+static int vgxy61_detect_cut_version(struct vgxy61_dev *sensor)
 {
 	struct i2c_client *client = sensor->i2c_client;
-	u8 rom_revision;
+	u16 device_rev;
 	int ret;
 
-	ret = vgxy61_read_reg(sensor, 0x14, &rom_revision);
+	ret = vgxy61_read_reg16(sensor, DEVICE_REVISION, &device_rev);
 	if (ret)
-		return false;
-	if ((rom_revision & 0xf0) != 0x10)
-		return false;
+		return ret;
 
-	dev_info(&client->dev, "cut1 detected");
-	sensor->is_cut1 = true;
-
-	return true;
-}
-
-static bool is_vgxy61_cut2(struct vgxy61_dev *sensor)
-{
-	struct i2c_client *client = sensor->i2c_client;
-	u16 rom_revision;
-	int ret;
-
-	ret = vgxy61_read_reg16(sensor, 0x10, &rom_revision);
-	if (ret)
-		return false;
-	if ((rom_revision & 0x0f00) != 0x0200)
-		return false;
-
-	dev_info(&client->dev, "cut2 detected");
-
-	return true;
-}
-
-static int vgxy61_detect_version(struct vgxy61_dev *sensor)
-{
-	struct i2c_client *client = sensor->i2c_client;
-
-	if (is_vgxy61_cut1(sensor))
+	switch (device_rev >> 8) {
+	case 0xA:
+		dev_info(&client->dev, "Cut1 detected");
+		dev_err(&client->dev, "Cut1 not supported by this driver");
+		return -ENODEV;
+	case 0xB:
+		dev_info(&client->dev, "Cut2 detected");
 		return 0;
-
-	if (is_vgxy61_cut2(sensor))
+	case 0xC:
+		dev_info(&client->dev, "Cut3 detected");
 		return 0;
-
-	dev_err(&client->dev, "Unable to detect cut version");
-
-	return -ENODEV;
+	default:
+		dev_err(&client->dev, "Unable to detect cut version");
+		return -ENODEV;;
+	}
 }
 
 static int vgxy61_detect(struct vgxy61_dev *sensor)
@@ -1782,21 +1821,20 @@ static int vgxy61_detect(struct vgxy61_dev *sensor)
 	ret = vgxy61_read_reg16(sensor, DEVICE_MODEL_ID_REG, &id);
 	if (ret)
 		return ret;
-	if (id != VG5661_MODEL_ID && id != VG6661_MODEL_ID  &&
-	    id != VG5761_MODEL_ID && id != VG6761_MODEL_ID) {
+	if (id != VG5661_MODEL_ID && id != VG5761_MODEL_ID) {
 		dev_warn(&client->dev, "Unsupported sensor id %x", id);
 		return -ENODEV;
 	}
 	dev_dbg(&client->dev, "detected sensor id = 0x%04x", id);
 
-	if (id == VG5761_MODEL_ID || id == VG6761_MODEL_ID) {
+	if (id == VG5761_MODEL_ID) {
 		sensor->sensor_width = VGX761_WIDTH;
 		sensor->sensor_height = VGX761_HEIGHT;
 		sensor->sensor_modes = vgx761_mode_data;
 		sensor->current_mode = &vgx761_mode_data[VGX761_DEFAULT_MODE];
 		sensor->is_expo_valid = is_expo_valid_vgx761;
 		sensor->sensor_rates = vgx761_sensor_frame_rates;
-	} else if (id == VG5661_MODEL_ID || id == VG6661_MODEL_ID) {
+	} else if (id == VG5661_MODEL_ID) {
 		sensor->sensor_width = VGX661_WIDTH;
 		sensor->sensor_height = VGX661_HEIGHT;
 		sensor->sensor_modes = vgx661_mode_data;
@@ -1816,7 +1854,7 @@ static int vgxy61_detect(struct vgxy61_dev *sensor)
 		dev_warn(&client->dev, "Bad nvm state got %d", st);
 
 	/* detect cut version */
-	ret = vgxy61_detect_version(sensor);
+	ret = vgxy61_detect_cut_version(sensor);
 	if (ret)
 		return ret;
 
