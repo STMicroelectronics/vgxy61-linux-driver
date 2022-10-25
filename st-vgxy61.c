@@ -5,6 +5,8 @@
  * Copyright (C) 2022 STMicroelectronics SA
  */
 
+#include <linux/version.h>
+
 #include <asm-generic/unaligned.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
@@ -14,13 +16,32 @@
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
-#include <linux/units.h>
-#include <media/mipi-csi2.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-fwnode.h>
 #include <media/v4l2-subdev.h>
+
+/* Backward compatibility */
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 18, 0)
+#define MIPI_CSI2_DT_RAW8 	0x2a
+#define MIPI_CSI2_DT_RAW10	0x2b
+#define MIPI_CSI2_DT_RAW12	0x2c
+#define MIPI_CSI2_DT_RAW14	0x2d
+#define MIPI_CSI2_DT_RAW16	0x2e
+#else
+#include <media/mipi-csi2.h>
+#endif
+
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+#define HZ_PER_MHZ		1000000UL
+#else
+#include <linux/units.h>
+#endif
+
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 7, 0)
+#define MEDIA_BUS_FMT_Y14_1X14	0x202d
+#endif
 
 #define VGXY61_REG_8BIT(n)				((1 << 16) | (n))
 #define VGXY61_REG_16BIT(n)				((2 << 16) | (n))
@@ -112,6 +133,11 @@
 #define VGXY61_FWPATCH_REVISION_MAJOR			2
 #define VGXY61_FWPATCH_REVISION_MINOR			0
 #define VGXY61_FWPATCH_REVISION_MICRO			5
+
+/* Backported components from yet to upstream kernel patches */
+#define MEDIA_BUS_FMT_Y16_1X16		0x202e
+#define V4L2_CID_HDR_SENSOR_MODE	(V4L2_CID_USER_BASE | 0x1004)
+#define V4L2_CID_TEMPERATURE		(V4L2_CID_USER_BASE | 0x1020)
 
 static const u8 patch_array[] = {
 	0xbf, 0x00, 0x05, 0x20, 0x06, 0x01, 0xe0, 0xe0, 0x04, 0x80, 0xe6, 0x45,
@@ -269,6 +295,36 @@ static const struct vgxy61_fmt_desc vgxy61_supported_codes[] = {
 	},
 	{
 		.code = MEDIA_BUS_FMT_Y16_1X16,
+		.bpp = 16,
+		.data_type = MIPI_CSI2_DT_RAW16,
+	},
+	/*
+	 * The sensor is monochrome, but on some platforms such as the db410c
+	 * the media pipeline does not support Y* formats. Trick it by sending
+	 * it a bayer format instead.
+	 */
+	{
+		.code = MEDIA_BUS_FMT_SGBRG8_1X8,
+		.bpp = 8,
+		.data_type = MIPI_CSI2_DT_RAW8,
+	},
+	{
+		.code = MEDIA_BUS_FMT_SGBRG10_1X10,
+		.bpp = 10,
+		.data_type = MIPI_CSI2_DT_RAW10,
+	},
+	{
+		.code = MEDIA_BUS_FMT_SGBRG12_1X12,
+		.bpp = 12,
+		.data_type = MIPI_CSI2_DT_RAW12,
+	},
+	{
+		.code = MEDIA_BUS_FMT_SGBRG14_1X14,
+		.bpp = 14,
+		.data_type = MIPI_CSI2_DT_RAW14,
+	},
+	{
+		.code = MEDIA_BUS_FMT_SGBRG16_1X16,
 		.bpp = 16,
 		.data_type = MIPI_CSI2_DT_RAW16,
 	},
@@ -616,11 +672,25 @@ static int vgxy61_poll_reg(struct vgxy61_dev *sensor, u32 reg, u8 poll_val,
 {
 	const unsigned int loop_delay_ms = 10;
 	int ret;
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 7, 0)
+	int loop_nb = timeout_ms / loop_delay_ms;
 
+	while (--loop_nb) {
+		ret = vgxy61_read_reg(sensor, reg);
+		if (ret < 0)
+			return ret;
+		if (ret == poll_val)
+			return 0;
+		msleep(loop_delay_ms);
+	}
+	return -ETIMEDOUT;
+#else
 	return read_poll_timeout(vgxy61_read_reg, ret,
 				 ((ret < 0) || (ret == poll_val)),
 				 loop_delay_ms * 1000, timeout_ms * 1000,
 				 false, sensor, reg);
+#endif
+
 }
 
 static int vgxy61_wait_state(struct vgxy61_dev *sensor, int state,
@@ -734,7 +804,11 @@ static int vgxy61_try_fmt_internal(struct v4l2_subdev *sd,
 }
 
 static int vgxy61_get_selection(struct v4l2_subdev *sd,
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+				 struct v4l2_subdev_pad_config *cfg,
+#else
 				struct v4l2_subdev_state *sd_state,
+#endif
 				struct v4l2_subdev_selection *sel)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -757,7 +831,11 @@ static int vgxy61_get_selection(struct v4l2_subdev *sd,
 }
 
 static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+				 struct v4l2_subdev_pad_config *cfg,
+#else
 				 struct v4l2_subdev_state *sd_state,
+#endif
 				 struct v4l2_subdev_mbus_code_enum *code)
 {
 	if (code->index >= ARRAY_SIZE(vgxy61_supported_codes))
@@ -769,7 +847,11 @@ static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
 }
 
 static int vgxy61_get_fmt(struct v4l2_subdev *sd,
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+			  struct v4l2_subdev_pad_config *cfg,
+#else
 			  struct v4l2_subdev_state *sd_state,
+#endif
 			  struct v4l2_subdev_format *format)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -778,8 +860,12 @@ static int vgxy61_get_fmt(struct v4l2_subdev *sd,
 	mutex_lock(&sensor->lock);
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY)
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+		fmt = v4l2_subdev_get_try_format(&sensor->sd, cfg, format->pad);
+#else
 		fmt = v4l2_subdev_get_try_format(&sensor->sd, sd_state,
 						 format->pad);
+#endif
 	else
 		fmt = &sensor->fmt;
 
@@ -804,7 +890,11 @@ static u16 vgxy61_get_vblank_min(struct vgxy61_dev *sensor,
 }
 
 static int vgxy61_enum_frame_size(struct v4l2_subdev *sd,
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+				  struct v4l2_subdev_pad_config *cfg,
+#else
 				  struct v4l2_subdev_state *sd_state,
+#endif
 				  struct v4l2_subdev_frame_size_enum *fse)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -1209,10 +1299,6 @@ static int vgxy61_stream_enable(struct vgxy61_dev *sensor)
 	if (ret)
 		goto err_rpm_put;
 
-	/* vflip and hflip cannot change during streaming */
-	__v4l2_ctrl_grab(sensor->vflip_ctrl, true);
-	__v4l2_ctrl_grab(sensor->hflip_ctrl, true);
-
 	return 0;
 
 err_rpm_put:
@@ -1237,11 +1323,6 @@ static int vgxy61_stream_disable(struct vgxy61_dev *sensor)
 
 	ret = vgxy61_wait_state(sensor, VGXY61_SYSTEM_FSM_SW_STBY,
 				VGXY61_TIMEOUT_MS);
-	if (ret)
-		goto err_str_dis;
-
-	__v4l2_ctrl_grab(sensor->vflip_ctrl, false);
-	__v4l2_ctrl_grab(sensor->hflip_ctrl, false);
 
 err_str_dis:
 	if (ret)
@@ -1260,16 +1341,27 @@ static int vgxy61_s_stream(struct v4l2_subdev *sd, int enable)
 
 	ret = enable ? vgxy61_stream_enable(sensor) :
 	      vgxy61_stream_disable(sensor);
-	if (!ret)
+	if (!ret) {
 		sensor->streaming = enable;
+	}
 
 	mutex_unlock(&sensor->lock);
+
+	if (!ret) {
+		/* vflip and hflip cannot change during streaming */
+		v4l2_ctrl_grab(sensor->vflip_ctrl, enable);
+		v4l2_ctrl_grab(sensor->hflip_ctrl, enable);
+	}
 
 	return ret;
 }
 
 static int vgxy61_set_fmt(struct v4l2_subdev *sd,
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+			  struct v4l2_subdev_pad_config *cfg,
+#else
 			  struct v4l2_subdev_state *sd_state,
+#endif
 			  struct v4l2_subdev_format *format)
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -1289,7 +1381,11 @@ static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 		goto out;
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+		fmt = v4l2_subdev_get_try_format(sd, cfg, 0);
+#else
 		fmt = v4l2_subdev_get_try_format(sd, sd_state, 0);
+#endif
 		*fmt = format->format;
 	} else if (sensor->current_mode != new_mode ||
 		   sensor->fmt.code != format->format.code) {
@@ -1324,7 +1420,12 @@ out:
 }
 
 static int vgxy61_init_cfg(struct v4l2_subdev *sd,
-			   struct v4l2_subdev_state *sd_state)
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+			   struct v4l2_subdev_pad_config *cfg
+#else
+			   struct v4l2_subdev_state *sd_state
+#endif
+			   )
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct v4l2_subdev_format fmt = { 0 };
@@ -1333,7 +1434,11 @@ static int vgxy61_init_cfg(struct v4l2_subdev *sd,
 	vgxy61_fill_framefmt(sensor, sensor->current_mode, &fmt.format,
 			     VGXY61_MEDIA_BUS_FMT_DEF);
 
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 15, 0)
+	return vgxy61_set_fmt(sd, cfg, &fmt);
+#else
 	return vgxy61_set_fmt(sd, sd_state, &fmt);
+#endif
 }
 
 static int vgxy61_s_ctrl(struct v4l2_ctrl *ctrl)
@@ -1399,6 +1504,17 @@ static const struct v4l2_ctrl_ops vgxy61_ctrl_ops = {
 	.s_ctrl = vgxy61_s_ctrl,
 };
 
+static const struct v4l2_ctrl_config vgxy61_hdr_ctrl = {
+	.ops		= &vgxy61_ctrl_ops,
+	.id		= V4L2_CID_HDR_SENSOR_MODE,
+	.name		= "HDR Sensor Mode",
+	.type		= V4L2_CTRL_TYPE_MENU,
+	.min		= 0,
+	.max		= ARRAY_SIZE(vgxy61_hdr_mode_menu) - 1,
+	.def		= VGXY61_NO_HDR,
+	.qmenu		= vgxy61_hdr_mode_menu,
+};
+
 static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 {
 	const struct v4l2_ctrl_ops *ops = &vgxy61_ctrl_ops;
@@ -1426,9 +1542,6 @@ static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 				      ARRAY_SIZE(link_freq) - 1, 0, link_freq);
 	if (ctrl)
 		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	v4l2_ctrl_new_std_menu_items(hdl, ops, V4L2_CID_HDR_SENSOR_MODE,
-				     ARRAY_SIZE(vgxy61_hdr_mode_menu) - 1, 0,
-				     VGXY61_NO_HDR, vgxy61_hdr_mode_menu);
 
 	/*
 	 * Keep a pointer to these controls as we need to update them when
@@ -1452,6 +1565,9 @@ static int vgxy61_init_controls(struct vgxy61_dev *sensor)
 					       0, 1, 1, sensor->vflip);
 	sensor->hflip_ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP,
 					       0, 1, 1, sensor->hflip);
+
+	/* Backported controls */
+	v4l2_ctrl_new_custom(hdl, &vgxy61_hdr_ctrl, NULL);
 
 	if (hdl->error) {
 		ret = hdl->error;
@@ -1491,30 +1607,39 @@ static const struct media_entity_operations vgxy61_subdev_entity_ops = {
 static int vgxy61_tx_from_ep(struct vgxy61_dev *sensor,
 			     struct fwnode_handle *handle)
 {
-	struct v4l2_fwnode_endpoint ep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
+	struct v4l2_fwnode_endpoint *ep;
 	struct i2c_client *client = sensor->i2c_client;
 	u32 log2phy[VGXY61_NB_POLARITIES] = {~0, ~0, ~0, ~0, ~0};
 	u32 phy2log[VGXY61_NB_POLARITIES] = {~0, ~0, ~0, ~0, ~0};
 	int polarities[VGXY61_NB_POLARITIES] = {0, 0, 0, 0, 0};
 	int l_nb;
 	unsigned int p, l, i;
+
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(4,20,0)
+	ep = v4l2_fwnode_endpoint_alloc_parse(handle);
+#else
+	struct v4l2_fwnode_endpoint ep_node = { .bus_type =
+		V4L2_MBUS_CSI2_DPHY
+	};
 	int ret;
 
-	ret = v4l2_fwnode_endpoint_alloc_parse(handle, &ep);
+	ep = &ep_node;
+	ret = v4l2_fwnode_endpoint_alloc_parse(handle, ep);
 	if (ret)
 		return -EINVAL;
+#endif
 
-	l_nb = ep.bus.mipi_csi2.num_data_lanes;
+	l_nb = ep->bus.mipi_csi2.num_data_lanes;
 	if (l_nb != 1 && l_nb != 2 && l_nb != 4) {
 		dev_err(&client->dev, "invalid data lane number %d\n", l_nb);
 		goto error_ep;
 	}
 
 	/* Build log2phy, phy2log and polarities from ep info */
-	log2phy[0] = ep.bus.mipi_csi2.clock_lane;
+	log2phy[0] = ep->bus.mipi_csi2.clock_lane;
 	phy2log[log2phy[0]] = 0;
 	for (l = 1; l < l_nb + 1; l++) {
-		log2phy[l] = ep.bus.mipi_csi2.data_lanes[l - 1];
+		log2phy[l] = ep->bus.mipi_csi2.data_lanes[l - 1];
 		phy2log[log2phy[l]] = l;
 	}
 	/*
@@ -1529,7 +1654,7 @@ static int vgxy61_tx_from_ep(struct vgxy61_dev *sensor,
 		l++;
 	}
 	for (l = 0; l < l_nb + 1; l++)
-		polarities[l] = ep.bus.mipi_csi2.lane_polarities[l];
+		polarities[l] = ep->bus.mipi_csi2.lane_polarities[l];
 
 	if (log2phy[0] != 0) {
 		dev_err(&client->dev, "clk lane must be map to physical lane 0\n");
@@ -1551,12 +1676,12 @@ static int vgxy61_tx_from_ep(struct vgxy61_dev *sensor,
 	}
 	dev_dbg(&client->dev, "oif_ctrl = 0x%04x\n", sensor->oif_ctrl);
 
-	v4l2_fwnode_endpoint_free(&ep);
+	v4l2_fwnode_endpoint_free(ep);
 
 	return 0;
 
 error_ep:
-	v4l2_fwnode_endpoint_free(&ep);
+	v4l2_fwnode_endpoint_free(ep);
 
 	return -EINVAL;
 }
@@ -1804,7 +1929,13 @@ static int vgxy61_probe(struct i2c_client *client)
 	sensor->analog_gain = 0;
 	sensor->digital_gain = 256;
 
+
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 2, 0)
+	handle = fwnode_graph_get_next_endpoint(
+		of_fwnode_handle(dev->of_node), NULL);
+#else
 	handle = fwnode_graph_get_endpoint_by_id(dev_fwnode(dev), 0, 0, 0);
+#endif
 	if (!handle) {
 		dev_err(dev, "handle node not found\n");
 		return -EINVAL;
