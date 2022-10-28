@@ -1,3 +1,10 @@
+st-vgxy61-dkms (0.13-1) stable; urgency=medium
+
+  * New upstream release
+  * Update package maintainer
+
+ -- Benjamin Mugnier <benjamin.mugnier@st.com>  Fri, 28 Oct 2022 14:16:23 +0200
+
 st-vgxy61-dkms (0.12-1) unstable; urgency=medium
 
   * New upstream release
