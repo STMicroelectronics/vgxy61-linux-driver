@@ -1,5 +1,5 @@
 Source: st-vgxy61-dkms
-Maintainer: Mickael Guene <mickael.guene@st.com>
+Maintainer: Benjamin Mugnier <benjamin.mugnier@st.com>
 Section: kernel
 Priority: optional
 Standards-Version: 3.9.3
