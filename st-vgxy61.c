@@ -1924,7 +1924,6 @@ static int vgxy61_power_on(struct device *dev)
 		return ret;
 	}
 
-
 	ret = clk_prepare_enable(sensor->xclk);
 	if (ret) {
 		dev_err(&client->dev, "failed to enable clock %d\n", ret);
