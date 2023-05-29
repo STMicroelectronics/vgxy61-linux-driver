@@ -2130,7 +2130,11 @@ error_power_off:
 	return ret;
 }
 
+#if KERNEL_VERSION(6, 1, 0) > LINUX_VERSION_CODE
 static int vgxy61_remove(struct i2c_client *client)
+#else
+static void vgxy61_remove(struct i2c_client *client)
+#endif
 {
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
@@ -2143,8 +2147,9 @@ static int vgxy61_remove(struct i2c_client *client)
 	if (!pm_runtime_status_suspended(&client->dev))
 		vgxy61_power_off(&client->dev);
 	pm_runtime_set_suspended(&client->dev);
-
+#if KERNEL_VERSION(6, 1, 0) > LINUX_VERSION_CODE
 	return 0;
+#endif
 }
 
 static const struct of_device_id vgxy61_dt_ids[] = {
