@@ -1260,8 +1260,10 @@ static int vgxy61_stream_enable(struct vgxy61_dev *sensor)
 	int ret = 0;
 
 	ret = vgxy61_check_bw(sensor);
-	if (ret)
+	if (ret) {
+		dev_err(&client->dev, "Sensor settings do not match available bandwidth\n");
 		return ret;
+	}
 
 	ret = pm_runtime_get_sync(&client->dev);
 	if (ret < 0) {
