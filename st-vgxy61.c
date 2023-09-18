@@ -228,7 +228,7 @@ static const char * const vgxy61_test_pattern_menu[] = {
 
 static const char * const vgxy61_hdr_mode_menu[] = {
 	"HDR linearize",
-	"HDR substraction",
+	"HDR subtraction",
 	"No HDR",
 };
 
