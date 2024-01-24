@@ -1,0 +1,201 @@
+/dts-v1/;
+/plugin/;
+
+// IMPORTANT
+// i2c are interconnected: cci0 <=> i2c6 <=> i2c4
+// This means this mezzanine can only handle one robin sensor as they appear on the same bus, and as they use the same address.
+// inemos don't use the same address so we keep them
+
+/ {
+	compatible = "qcom,apq8016-sbc", "qcom,apq8016", "qcom,sbc";
+
+	fragment@0 {
+		target = <&msmgpio>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&test_gpio>;
+			test_gpio: test_gpio {
+				pinmux {
+					function = "gpio";
+					pins = "gpio34";
+				};
+				pinconf {
+					pins = "gpio34";
+					bias-disable;
+					output-high;
+				};
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&cci_i2c0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			cam0: cam0@10 {
+				status = "ok";
+				compatible = "st,st-vgxy61";
+				reg = <0x10>;
+				clocks = <&camera_clk_12M>;
+				clock-names = "xclk";
+				VCORE-supply = <&v1v2>;
+				VDDIO-supply = <&v1v8>;
+				VANA-supply = <&v2v8>;
+				reset-gpios = <&msmgpio 35 1>;
+				port {
+					cam0_ep: endpoint {
+						clock-lanes = <0>;
+						data-lanes = <1 2>;
+						remote-endpoint = <&csiphy0_ep>;
+					};
+				};
+			};
+		};
+	};
+
+	fragment@2 {
+		target = <&csiphy0_ep>;
+		__overlay__ {
+			status="ok";
+			remote-endpoint = <&cam0_ep>;
+			clock-lanes = <1>;
+			data-lanes = <0 2>;
+		};
+	};
+
+	// NO second robin sensor
+
+	fragment@3 {
+		target = <&csiphy1_ep>;
+		__overlay__ {
+			status="ok";
+			remote-endpoint = <&cam1_ep>;
+			clock-lanes = <1>;
+			data-lanes = <0 2>;
+		};
+	};
+
+	fragment@4 {
+		// As blsp_i2c6 is connected to cci_i2c0, we use the later to benefit from I2C framework mutexes
+		target = <&cci_i2c0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			inemo0: lsm6dsm@6a {
+				compatible = "st,lsm6dsr";
+				reg = <0x6a>;
+				interrupt-parent = <&msmgpio>;
+				interrupts = <13 0x00000002>;
+			};
+		};
+	};
+
+	fragment@5 {
+		// As blsp_i2c4 is connected to cci_i2c0, we use the later to benefit from I2C framework mutexes
+		target = <&cci_i2c0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			inemo1: lsm6dsm@6b {
+				compatible = "st,lsm6dsr";
+				reg = <0x6b>;
+				interrupt-parent = <&msmgpio>;
+				interrupts = <69 0x00000002>;
+			};
+		};
+	};
+
+	fragment@6 {
+		target = <&blsp_spi5>;
+		__overlay__ {
+			cs-gpios = <&msmgpio 18 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			ewokmz: ewokmz@0 {
+				compatible = "st,vl53l5";
+				spi-max-frequency = <5000000>;
+				reg = <0>;
+			};
+		};
+	};
+
+	fragment@100 {
+		target = <&soc>;
+		__overlay__ {
+			camera_clk_24M: camera_clk_24M {
+				#clock-cells = <0>;
+				compatible = "fixed-clock";
+				clock-frequency = <24000000>;
+			};
+
+			camera_clk_12M: camera_clk_12M {
+				#clock-cells = <0>;
+				compatible = "fixed-clock";
+				clock-frequency = <12000000>;
+			};
+
+			v1v2: v1v2@0 {
+				compatible = "regulator-fixed";
+				regulator-name = "fixed-supply-1v2";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				/* we connect spider 3v3 to 2v8 throught stmipi */
+				/*vin-supply = <&v2v8>;*/
+			};
+
+			v1v8: v1v8@0 {
+				compatible = "regulator-fixed";
+				regulator-name = "fixed-supply-1v8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				/* we connect spider 3v3 to 2v8 throught stmipi */
+				/*vin-supply = <&v2v8>;*/
+			};
+
+			v2v8: v2v8@0 {
+				compatible = "regulator-fixed";
+				regulator-name = "fixed-supply-2v8";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				/* we connect spider 3v3 to 2v8 throught stmipi */
+				/*vin-supply = <&v2v8>;*/
+			};
+
+			camss@1b00000 {
+				status = "okay";
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					port@0 {
+						reg = <0>;
+						csiphy0_ep: endpoint {
+							status = "disabled";
+						};
+					};
+					port@1 {
+						reg = <1>;
+						csiphy1_ep: endpoint {
+							status = "disabled";
+						};
+					};
+				};
+			};
+		};
+	};
+
+	/* set all i2c to 400Khz */
+	fragment@101 {
+		target = <&blsp_i2c2>;
+		__overlay__ {
+			clock-frequency = <400000>;
+		};
+	};
+	fragment@102 {
+		target = <&blsp_i2c6>;
+		__overlay__ {
+			clock-frequency = <400000>;
+		};
+	};
+};
+
