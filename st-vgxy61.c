@@ -228,7 +228,7 @@ static const char * const vgxy61_test_pattern_menu[] = {
 
 static const char * const vgxy61_hdr_mode_menu[] = {
 	"HDR linearize",
-	"HDR substraction",
+	"HDR subtraction",
 	"No HDR",
 };
 
@@ -1260,17 +1260,24 @@ static int vgxy61_stream_enable(struct vgxy61_dev *sensor)
 	int ret = 0;
 
 	ret = vgxy61_check_bw(sensor);
-	if (ret)
+	if (ret) {
+		dev_err(&client->dev, "Sensor settings do not match available bandwidth\n");
 		return ret;
+	}
 
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0)
 	ret = pm_runtime_get_sync(&client->dev);
 	if (ret < 0) {
 		pm_runtime_put_autosuspend(&client->dev);
 		return ret;
 	}
-
 	/* pm_runtime_get_sync() can return 1 as a valid return code */
 	ret = 0;
+#else
+	ret = pm_runtime_resume_and_get(&client->dev);
+	if (ret)
+		return ret;
+#endif
 
 	vgxy61_write_reg(sensor, VGXY61_REG_FORMAT_CTRL,
 			 get_bpp_by_code(sensor->fmt.code), &ret);
