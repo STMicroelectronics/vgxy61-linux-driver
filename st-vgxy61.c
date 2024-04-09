@@ -139,10 +139,11 @@
 #define VGXY61_FWPATCH_REVISION_MINOR			0
 #define VGXY61_FWPATCH_REVISION_MICRO			5
 
-/* Backported components from yet to upstream kernel patches */
-#define MEDIA_BUS_FMT_Y16_1X16		0x202e
-#define V4L2_CID_HDR_SENSOR_MODE	(V4L2_CID_USER_BASE | 0x1004)
 #define V4L2_CID_TEMPERATURE		(V4L2_CID_USER_BASE | 0x1020)
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 2, 0)
+#define V4L2_CID_HDR_SENSOR_MODE	(V4L2_CID_USER_BASE | 0x1004)
+#define MEDIA_BUS_FMT_Y16_1X16		0x202e
+#endif
 
 static const u8 patch_array[] = {
 	0xbf, 0x00, 0x05, 0x20, 0x06, 0x01, 0xe0, 0xe0, 0x04, 0x80, 0xe6, 0x45,
