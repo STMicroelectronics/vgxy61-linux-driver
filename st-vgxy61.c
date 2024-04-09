@@ -2175,7 +2175,11 @@ static struct i2c_driver vgxy61_i2c_driver = {
 		.of_match_table = vgxy61_dt_ids,
 		.pm = &vgxy61_pm_ops,
 	},
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 3, 0)
 	.probe_new = vgxy61_probe,
+#else
+	.probe = vgxy61_probe,
+#endif
 	.remove = vgxy61_remove,
 };
 
