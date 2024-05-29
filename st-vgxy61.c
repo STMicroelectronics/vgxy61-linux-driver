@@ -304,36 +304,6 @@ static const struct vgxy61_fmt_desc vgxy61_supported_codes[] = {
 		.bpp = 16,
 		.data_type = MIPI_CSI2_DT_RAW16,
 	},
-	/*
-	 * The sensor is monochrome, but on some platforms such as the db410c
-	 * the media pipeline does not support Y* formats. Trick it by sending
-	 * it a bayer format instead.
-	 */
-	{
-		.code = MEDIA_BUS_FMT_SGBRG8_1X8,
-		.bpp = 8,
-		.data_type = MIPI_CSI2_DT_RAW8,
-	},
-	{
-		.code = MEDIA_BUS_FMT_SGBRG10_1X10,
-		.bpp = 10,
-		.data_type = MIPI_CSI2_DT_RAW10,
-	},
-	{
-		.code = MEDIA_BUS_FMT_SGBRG12_1X12,
-		.bpp = 12,
-		.data_type = MIPI_CSI2_DT_RAW12,
-	},
-	{
-		.code = MEDIA_BUS_FMT_SGBRG14_1X14,
-		.bpp = 14,
-		.data_type = MIPI_CSI2_DT_RAW14,
-	},
-	{
-		.code = MEDIA_BUS_FMT_SGBRG16_1X16,
-		.bpp = 16,
-		.data_type = MIPI_CSI2_DT_RAW16,
-	},
 };
 
 static const struct vgxy61_mode_info vgx661_mode_data[] = {
