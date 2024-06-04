@@ -24,7 +24,7 @@
 
 /* Backward compatibility */
 #if KERNEL_VERSION(5, 18, 0) > LINUX_VERSION_CODE
-#define MIPI_CSI2_DT_RAW8 	0x2a
+#define MIPI_CSI2_DT_RAW8	0x2a
 #define MIPI_CSI2_DT_RAW10	0x2b
 #define MIPI_CSI2_DT_RAW12	0x2c
 #define MIPI_CSI2_DT_RAW14	0x2d
@@ -38,7 +38,7 @@
 #endif
 
 #if KERNEL_VERSION(5, 6, 0) > LINUX_VERSION_CODE
-#define kelvin_to_celsius(t)	(t - 273)
+#define kelvin_to_celsius(t)	((t) - 273)
 #else
 #include <linux/units.h>
 #endif
@@ -666,7 +666,6 @@ static int vgxy61_poll_reg(struct vgxy61_dev *sensor, u32 reg, u8 poll_val,
 				 loop_delay_ms * 1000, timeout_ms * 1000,
 				 false, sensor, reg);
 #endif
-
 }
 
 static int vgxy61_wait_state(struct vgxy61_dev *sensor, int state,
@@ -779,13 +778,15 @@ static int vgxy61_try_fmt_internal(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vgxy61_get_selection(struct v4l2_subdev *sd,
 #if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
-				 struct v4l2_subdev_pad_config *cfg,
-#else
-				struct v4l2_subdev_state *sd_state,
-#endif
+static int vgxy61_get_selection(struct v4l2_subdev *sd,
+				struct v4l2_subdev_pad_config *cfg,
 				struct v4l2_subdev_selection *sel)
+#else
+static int vgxy61_get_selection(struct v4l2_subdev *sd,
+				struct v4l2_subdev_state *sd_state,
+				struct v4l2_subdev_selection *sel)
+#endif
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 
@@ -806,13 +807,15 @@ static int vgxy61_get_selection(struct v4l2_subdev *sd,
 	return -EINVAL;
 }
 
-static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
 #if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
+static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
 				 struct v4l2_subdev_pad_config *cfg,
-#else
-				 struct v4l2_subdev_state *sd_state,
-#endif
 				 struct v4l2_subdev_mbus_code_enum *code)
+#else
+static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
+				 struct v4l2_subdev_state *sd_state,
+				 struct v4l2_subdev_mbus_code_enum *code)
+#endif
 {
 	if (code->index >= ARRAY_SIZE(vgxy61_supported_codes))
 		return -EINVAL;
@@ -822,13 +825,15 @@ static int vgxy61_enum_mbus_code(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int vgxy61_get_fmt(struct v4l2_subdev *sd,
 #if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
+static int vgxy61_get_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_pad_config *cfg,
-#else
-			  struct v4l2_subdev_state *sd_state,
-#endif
 			  struct v4l2_subdev_format *format)
+#else
+static int vgxy61_get_fmt(struct v4l2_subdev *sd,
+			  struct v4l2_subdev_state *sd_state,
+			  struct v4l2_subdev_format *format)
+#endif
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct v4l2_mbus_framefmt *fmt;
@@ -865,13 +870,15 @@ static u16 vgxy61_get_vblank_min(struct vgxy61_dev *sensor,
 	return min_vblank;
 }
 
-static int vgxy61_enum_frame_size(struct v4l2_subdev *sd,
 #if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
+static int vgxy61_enum_frame_size(struct v4l2_subdev *sd,
 				  struct v4l2_subdev_pad_config *cfg,
-#else
-				  struct v4l2_subdev_state *sd_state,
-#endif
 				  struct v4l2_subdev_frame_size_enum *fse)
+#else
+static int vgxy61_enum_frame_size(struct v4l2_subdev *sd,
+				  struct v4l2_subdev_state *sd_state,
+				  struct v4l2_subdev_frame_size_enum *fse)
+#endif
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 
@@ -1327,9 +1334,8 @@ static int vgxy61_s_stream(struct v4l2_subdev *sd, int enable)
 
 	ret = enable ? vgxy61_stream_enable(sensor) :
 	      vgxy61_stream_disable(sensor);
-	if (!ret) {
+	if (!ret)
 		sensor->streaming = enable;
-	}
 
 	mutex_unlock(&sensor->lock);
 
@@ -1342,13 +1348,15 @@ static int vgxy61_s_stream(struct v4l2_subdev *sd, int enable)
 	return ret;
 }
 
-static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 #if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
+static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_pad_config *cfg,
-#else
-			  struct v4l2_subdev_state *sd_state,
-#endif
 			  struct v4l2_subdev_format *format)
+#else
+static int vgxy61_set_fmt(struct v4l2_subdev *sd,
+			  struct v4l2_subdev_state *sd_state,
+			  struct v4l2_subdev_format *format)
+#endif
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	const struct vgxy61_mode_info *new_mode;
@@ -1405,13 +1413,13 @@ out:
 	return ret;
 }
 
-static int vgxy61_init_cfg(struct v4l2_subdev *sd,
 #if KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE
-			   struct v4l2_subdev_pad_config *cfg
+static int vgxy61_init_cfg(struct v4l2_subdev *sd,
+			   struct v4l2_subdev_pad_config *cfg)
 #else
-			   struct v4l2_subdev_state *sd_state
+static int vgxy61_init_cfg(struct v4l2_subdev *sd,
+			   struct v4l2_subdev_state *sd_state)
 #endif
-			   )
 {
 	struct vgxy61_dev *sensor = to_vgxy61_dev(sd);
 	struct v4l2_subdev_format fmt = { 0 };
@@ -2001,10 +2009,9 @@ static int vgxy61_probe(struct i2c_client *client)
 	sensor->analog_gain = 0;
 	sensor->digital_gain = 256;
 
-
 #if KERNEL_VERSION(5, 2, 0) > LINUX_VERSION_CODE
-	handle = fwnode_graph_get_next_endpoint(
-		of_fwnode_handle(dev->of_node), NULL);
+	handle = fwnode_graph_get_next_endpoint(of_fwnode_handle(dev->of_node),
+						NULL);
 #else
 	handle = fwnode_graph_get_endpoint_by_id(dev_fwnode(dev), 0, 0, 0);
 #endif
