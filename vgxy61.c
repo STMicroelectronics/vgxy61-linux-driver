@@ -2138,7 +2138,7 @@ static void vgxy61_remove(struct i2c_client *client)
 }
 
 static const struct of_device_id vgxy61_dt_ids[] = {
-	{ .compatible = "st,st-vgxy61" },
+	{ .compatible = "st,vgxy61" },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, vgxy61_dt_ids);
@@ -2149,7 +2149,7 @@ static const struct dev_pm_ops vgxy61_pm_ops = {
 
 static struct i2c_driver vgxy61_i2c_driver = {
 	.driver = {
-		.name  = "st-vgxy61",
+		.name  = "vgxy61",
 		.of_match_table = vgxy61_dt_ids,
 		.pm = &vgxy61_pm_ops,
 	},

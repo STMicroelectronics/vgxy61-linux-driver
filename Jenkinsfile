@@ -79,13 +79,13 @@ pipeline {
 							spec: '''{
 								"files": [
 									{
-										"pattern": "st-vgxy61*.deb",
-										"target": "imgswlinux-debian-local/pool/st-vgxy61-dkms/stable/",
+										"pattern": "vgxy61*.deb",
+										"target": "imgswlinux-debian-local/pool/vgxy61-dkms/stable/",
 										"props": "deb.distribution=stable;deb.component=main;deb.architecture=armhf;deb.architecture=arm64"
 									},
 									{
-										"pattern": "st-vgxy61*.zip",
-										"target": "imgswlinux-releases-imgappswlinux-codex-st-com/drivers/st-vgxy61/stable/"
+										"pattern": "vgxy61*.zip",
+										"target": "imgswlinux-releases-imgappswlinux-codex-st-com/drivers/vgxy61/stable/"
 									}
 								]
 							}'''
@@ -96,13 +96,13 @@ pipeline {
 							spec: '''{
 								"files": [
 									{
-										"pattern": "st-vgxy61*.deb",
-										"target": "imgswlinux-debian-local/pool/st-vgxy61-dkms/unstable/",
+										"pattern": "vgxy61*.deb",
+										"target": "imgswlinux-debian-local/pool/vgxy61-dkms/unstable/",
 										"props": "deb.distribution=unstable;deb.component=main;deb.architecture=armhf;deb.architecture=arm64"
 									},
 									{
-										"pattern": "st-vgxy61*.zip",
-										"target": "imgswlinux-releases-imgappswlinux-codex-st-com/drivers/st-vgxy61/unstable/"
+										"pattern": "vgxy61*.zip",
+										"target": "imgswlinux-releases-imgappswlinux-codex-st-com/drivers/vgxy61/unstable/"
 									}
 								]
 							}'''
@@ -116,7 +116,7 @@ pipeline {
 	post {
 		always {
 			// Remove debian packaging stuff
-			sh 'find . -maxdepth 1 -type f -name "st-vgxy61*" -exec rm -v "{}" \\;'
+			sh 'find . -maxdepth 1 -type f -name "vgxy61*" -exec rm -v "{}" \\;'
 
 			// Send mail
 			emailext (
