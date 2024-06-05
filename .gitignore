@@ -107,7 +107,7 @@ x509.genkey
 
 tmp
 # debian packaging
-st-vgxy61-st-dkms*
+vgxy61-st-dkms*
 debhelper-build-stamp
 debian/files
-!debian/st-vgxy61-st-dkms.dkms
+!debian/vgxy61-st-dkms.dkms
