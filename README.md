@@ -1,4 +1,4 @@
-# ST-VGXY61 Linux driver
+# ST VGXY61 Linux driver
 
 ## Installation
 
@@ -13,7 +13,7 @@ make
 Place it in the kernel modules folder.
 
 ```
-sudo cp st-vgxy61.ko /lib/modules/$(uname -r)
+sudo cp vgxy61.ko /lib/modules/$(uname -r)
 ```
 
 Resolve modules dependencies.
