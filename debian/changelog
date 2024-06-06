@@ -1,3 +1,10 @@
+vgxy61-dkms (0.20-1) stable; urgency=medium
+
+  * New upstream release
+  * Fix dkms package not building
+
+ -- Sylvain Petinot <sylvain.petinot@st.com>  Thu, 06 Jun 2024 11:05:36 +0200
+
 vgxy61-dkms (0.19-1) stable; urgency=medium
 
   * New upstream release
