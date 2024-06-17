@@ -2138,7 +2138,7 @@ static void vgxy61_remove(struct i2c_client *client)
 }
 
 static const struct of_device_id vgxy61_dt_ids[] = {
-	{ .compatible = "st,vgxy61" },
+	{ .compatible = "st,st-vgxy61" },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, vgxy61_dt_ids);
