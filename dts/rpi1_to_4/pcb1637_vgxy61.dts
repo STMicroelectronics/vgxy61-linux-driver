@@ -46,7 +46,7 @@
 
 			robin: robin@10 {
 				status = "ok";
-				compatible = "st,vgxy61";
+				compatible = "st,st-vgxy61";
 				reg = <0x10>;
 
 				clocks = <&camera_clk_12M>;

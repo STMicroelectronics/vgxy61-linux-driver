@@ -1365,11 +1365,6 @@ static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 
 	mutex_lock(&sensor->lock);
 
-	if (sensor->streaming) {
-		ret = -EBUSY;
-		goto out;
-	}
-
 	ret = vgxy61_try_fmt_internal(sd, &format->format, &new_mode);
 	if (ret)
 		goto out;
@@ -2138,7 +2133,7 @@ static void vgxy61_remove(struct i2c_client *client)
 }
 
 static const struct of_device_id vgxy61_dt_ids[] = {
-	{ .compatible = "st,vgxy61" },
+	{ .compatible = "st,st-vgxy61" },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, vgxy61_dt_ids);
