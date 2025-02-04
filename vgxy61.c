@@ -1365,11 +1365,6 @@ static int vgxy61_set_fmt(struct v4l2_subdev *sd,
 
 	mutex_lock(&sensor->lock);
 
-	if (sensor->streaming) {
-		ret = -EBUSY;
-		goto out;
-	}
-
 	ret = vgxy61_try_fmt_internal(sd, &format->format, &new_mode);
 	if (ret)
 		goto out;
