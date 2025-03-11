@@ -1,3 +1,9 @@
+vgxy61-dkms (0.21-2) stable; urgency=medium
+
+  * Add dts folder to package
+
+ -- Benjamin Mugnier <benjamin.mugnier@st.com>  Tue, 11 Mar 2025 15:46:32 +0100
+
 vgxy61-dkms (0.21-1) stable; urgency=medium
 
   * New upstream release
