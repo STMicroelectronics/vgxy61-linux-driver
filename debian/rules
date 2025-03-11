@@ -7,6 +7,7 @@ include /usr/share/dpkg/pkg-info.mk
 
 override_dh_install:
 	dh_install Makefile usr/src/vgxy61-$(DEB_VERSION_UPSTREAM)/
+	dh_install dts usr/src/vgxy61-$(DEB_VERSION_UPSTREAM)/
 	dh_install Kbuild usr/src/vgxy61-$(DEB_VERSION_UPSTREAM)/
 	dh_install *.c usr/src/vgxy61-$(DEB_VERSION_UPSTREAM)/
 
