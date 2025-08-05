@@ -731,7 +731,7 @@ static int vgxy61_get_regulators(struct vgxy61_dev *sensor)
 				       sensor->supplies);
 }
 
-static int vgxy61_apply_reset(struct vgxy61_dev *sensor)
+static void vgxy61_apply_reset(struct vgxy61_dev *sensor)
 {
 	gpiod_set_value_cansleep(sensor->reset_gpio, 0);
 	usleep_range(5000, 10000);
@@ -739,8 +739,6 @@ static int vgxy61_apply_reset(struct vgxy61_dev *sensor)
 	usleep_range(5000, 10000);
 	gpiod_set_value_cansleep(sensor->reset_gpio, 0);
 	usleep_range(40000, 100000);
-	return vgxy61_wait_state(sensor, VGXY61_SYSTEM_FSM_SW_STBY,
-				 VGXY61_TIMEOUT_MS);
 }
 
 static void vgxy61_fill_framefmt(struct vgxy61_dev *sensor,
@@ -1929,12 +1927,14 @@ static int vgxy61_power_on(struct device *dev)
 		goto disable_bulk;
 	}
 
-	if (sensor->reset_gpio) {
-		ret = vgxy61_apply_reset(sensor);
-		if (ret) {
-			dev_err(&client->dev, "sensor reset failed %d\n", ret);
-			goto disable_clock;
-		}
+	if (sensor->reset_gpio)
+		vgxy61_apply_reset(sensor);
+
+	ret = vgxy61_wait_state(sensor, VGXY61_SYSTEM_FSM_SW_STBY,
+				VGXY61_TIMEOUT_MS);
+	if (ret) {
+		dev_err(&client->dev, "sensor reset failed %d\n", ret);
+		goto disable_clock;
 	}
 
 	ret = vgxy61_detect(sensor);
