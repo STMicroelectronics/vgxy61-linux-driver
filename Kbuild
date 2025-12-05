@@ -1,1 +1,1 @@
-obj-$(CONFIG_DRIVER_VGXY61)     += vgxy61.o
+obj-m += vgxy61.o
