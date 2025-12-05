@@ -1,3 +1,9 @@
+vgxy61-dkms (0.24-1) stable; urgency=medium
+
+  * New upstream release
+
+ -- Benjamin Mugnier <benjamin.mugnier@st.com>  Fri, 05 Dec 2025 11:19:28 +0100
+
 vgxy61-dkms (0.23-1) stable; urgency=medium
 
   * New upstream release
