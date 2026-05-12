@@ -1,5 +1,9 @@
 # ST VGXY61 Linux driver
 
+> [!TIP]
+> `vgxy61` has been **mainline** since **kernel v6.2**.
+> This repository adds extra features and support for older kernel versions.
+
 ## Installation
 
 ### Driver
